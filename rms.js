@@ -132,24 +132,50 @@ function showDaySummary(){
  let s=U(),p=s.pendingDayEnd,el=document.getElementById('overlay');if(!p||!el)return;
  if(el.querySelector?.('[data-rms="finish-day"]'))return;
  panel='';document.querySelectorAll('[data-panel]').forEach(x=>x.classList.toggle('active',false));el.classList.remove('hidden');
- el.innerHTML=`<section class="modal" role="dialog" aria-modal="true" aria-labelledby="day-end-title" style="max-width:620px;margin:auto"><small class="muted">PODSUMOWANIE DNIA</small><h2 id="day-end-title" style="margin-top:8px">Zakończenie dnia pracy</h2><p>${esc(dateLabel(Date.parse(p.date)))} · ${esc(p.end)}</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:20px 0"><div class="metric"><small>Przychód sklepu (netto)</small><strong style="font-size:26px">${money(p.revenue)}</strong></div><div class="metric"><small>Klienci przez cały dzień</small><strong style="font-size:26px">${num(p.visits)}</strong></div></div><p class="muted">Czas został zatrzymany. Po zakończeniu dnia gra przejdzie do kolejnego dnia, trzy godziny przed pierwszą zaplanowaną zmianą.</p><button class="primary" data-rms="finish-day" style="width:100%;margin-top:12px">Zakończ dzień</button></section>`;
+ el.innerHTML=`<section class="modal" role="dialog" aria-modal="true" aria-labelledby="day-end-title" style="max-width:620px;margin:auto"><small class="muted">PODSUMOWANIE DNIA</small><h2 id="day-end-title" style="margin-top:8px">Zakończenie dnia pracy</h2><p>${esc(dateLabel(Date.parse(p.date)))} · ${esc(p.end)}</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:20px 0"><div class="metric"><small>Przychód sklepu (netto)</small><strong style="font-size:26px">${money(p.revenue)}</strong></div><div class="metric"><small>Klienci przez cały dzień</small><strong style="font-size:26px">${num(p.visits)}</strong></div></div><p class="muted">Czas został zatrzymany. Po zakończeniu dnia gra pominie dni bez obsady i przejdzie do następnego dnia pracy, trzy godziny przed pierwszą zaplanowaną zmianą. Jeśli nie ma przyszłego grafiku, czas zostanie zatrzymany.</p><button class="primary" data-rms="finish-day" style="width:100%;margin-top:12px">Zakończ dzień</button></section>`;
+}
+
+function staffedShifts(t){
+ if(closedReason(t))return [];
+ const sh=U().shifts[isoDay(t)]||{};
+ return active().map(p=>sh[p.id]).filter(x=>x&&!x.absent&&Number.isFinite(x.a)&&Number.isFinite(x.b)&&x.b>x.a);
+}
+function nextStaffedDay(from){
+ let s=U(),keys=Object.keys(s.shifts).filter(k=>Date.parse(k)>from).sort();
+ for(let k of keys){let t=Date.parse(k);if(Number.isFinite(t)&&staffedShifts(t).length)return t}
+ return null;
+}
+function advanceWorkday(from){
+ let s=U(),t=from,shiftList=[],skipped=0,steps=0;
+ s.pendingDayEnd=null;s.customers=0;s.queue=0;
+ // Advance the calendar in order, even when the daily shift simulation is skipped.
+ do{
+  let previous=t;t+=DAY;steps++;
+  game.now=t;s.activeDay=isoDay(t);
+  daily(t);
+  if(previous<game.opening&&t>=game.opening)note('Nadszedł oficjalny termin otwarcia placówki.');
+  shiftList=staffedShifts(t);
+  if(s.closed||shiftList.length||!nextStaffedDay(t)||steps>=366)break;
+  skipped++;
+ }while(true);
+ let hh=game.hours[weekDay(t)],start=shiftList.length?Math.min(...shiftList.map(x=>x.a)):parseTime(hh.start),morning=clamp((Number.isFinite(start)?start:390)-180,0,1439);
+ game.now=t+morning*60000;s.last=Math.floor(game.now/Q)*Q;
+ game.paused=!!s.closed||!shiftList.length;clockAnchor=performance.now();carry=0;date=null;
+ if(skipped)note('Pominięto '+skipped+' dni bez obsady. Data: '+dateLabel(t));
+ if(!shiftList.length&&!s.closed)note('Brak zaplanowanej obsady. Czas zatrzymano – ułóż grafik lub wznów dzień, aby zarządzać sklepem.');
+ renderGame();save();
 }
 function finishDay(){
  let s=U(),p=s.pendingDayEnd;if(!p||s.closed)return;
- const next=Date.parse(p.date)+DAY,key=isoDay(next),hh=game.hours[weekDay(next)],sh=s.shifts[key]||{};
- const planned=closedReason(next)?[]:active().map(x=>sh[x.id]).filter(x=>x&&Number.isFinite(x.a)&&!x.absent).map(x=>x.a);
- const start=planned.length?Math.min(...planned):parseTime(hh.start),morning=clamp((Number.isFinite(start)?start:390)-180,0,1439);
- s.pendingDayEnd=null;s.activeDay=key;s.customers=0;s.queue=0;game.now=next;
- // Process the calendar rollover once, without simulating the hours skipped overnight.
- daily(next);
- game.now=next+morning*60000;s.last=Math.floor(game.now/Q)*Q;
- if(next>=game.opening&&Date.parse(p.date)<game.opening)note('Nadszedł oficjalny termin otwarcia placówki.');
- game.paused=!!s.closed;clockAnchor=performance.now();carry=0;date=null;
- renderGame();save();
+ advanceWorkday(Date.parse(p.date));
 }
 
 updateClock=function(){
  if(!game)return;init();let s=U();
+ // A previously loaded or newly created day without shifts may also be skipped
+ // on resume, but never skip a day which already has recorded work or customers.
+ let current=Date.parse(s.activeDay),l=s.ledger[s.activeDay]||{};
+ if(!game.paused&&!s.closed&&!s.pendingDayEnd&&!l.hours&&!l.visits&&!staffedShifts(current).length&&nextStaffedDay(current)!==null){advanceWorkday(current);return}
  let cutoff=dayCutoff(s.activeDay),pending=!!s.pendingDayEnd,reached=!s.closed&&!pending&&game.now>=cutoff;
  if(reached&&s.last<=cutoff)game.now=cutoff;
  let end=Math.floor(game.now/Q)*Q;
@@ -163,7 +189,7 @@ updateClock=function(){
  drawPeople();if(s.pendingDayEnd)showDaySummary();
 };
 renderGame=function(){date=null;graphMonth=null;graphPerson=null;focus=null;employeeCalendarMonth=null;filterDep=0;filterColl='BASIC';orderType='';orderColor=colors[0];orderQuantities={};orderContext='';priceSearch='';priceDep='all';priceCollection='all';init();oldRender();let p=document.querySelector('.main .section p.muted');if(p)p.textContent='Plan placówki · kliknij niebieską postać, aby otworzyć kartotekę.';updateClock()};
-menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.9 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.9 · wersja alfa · trzy niezależne zapisy lokalne'};
+menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.10 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.10 · wersja alfa · trzy niezależne zapisy lokalne'};
 function drawPeople(){let svg=document.querySelector('.main svg.plan');if(!svg||!game)return;let g=svg.querySelector('#rmsAgents');if(!g){g=document.createElementNS('http://www.w3.org/2000/svg','g');g.id='rmsAgents';svg.append(g)}let rs=rects(game),loc=z=>rs.find(r=>r.key===({'Strefa Kas':'z1','Strefa Przymierzalni':'z2','Strefa Damska':'d0','Strefa Męska':'d1','Strefa Dziecięca':'d2','Magazyn':'z3','Przerwa':'z4'}[z]||'d0'));let people=(U().pendingDayEnd?[]:present()).map((p,i)=>{let r=loc(assignment(p)?.zone),x=r.x+r.w*(.2+((i*37+minutes(game.now))%60)/100),y=r.y+r.h*(.3+((i*23+minutes(game.now))%55)/100);return `<circle class="agent" data-person="${p.id}" cx="${x}" cy="${y}" r="6" fill="#3269b0" stroke="white" stroke-width="1.5"><title>${esc(p.name)} · ${esc(R[p.role])} · ${esc(assignment(p)?.zone||'Bez przydziału')}</title></circle>`});for(let i=0;i<Math.min(150,U().customers);i++){let r=rs.find(x=>x.key==='d'+(i%5)),x=r.x+r.w*(.1+((i*31+minutes(game.now))%80)/100),y=r.y+r.h*(.15+((i*17+minutes(game.now))%70)/100);people.push(`<circle cx="${x}" cy="${y}" r="3" fill="#547d67" stroke="white" stroke-width=".6"/>`)}g.innerHTML=people.join('')}
 const bt=(label,action,attrs='')=>`<button data-rms="${action}" ${attrs}>${esc(label)}</button>`,input=(key,value,type='text',extra='')=>`<input id="r-${key}" type="${type}" value="${esc(value)}" ${extra}>`,sel=(key,arr,val)=>`<select id="r-${key}">${arr.map((x,i)=>{let [v,n]=Array.isArray(x)?x:[i,x];return `<option value="${esc(v)}" ${String(v)===String(val)?'selected':''}>${esc(n)}</option>`}).join('')}</select>`,v=k=>document.getElementById('r-'+k)?.value,table=(headers,rows)=>`<div class="scroll"><table class="table"><thead><tr>${headers.map(x=>'<th>'+esc(x)+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
 let date= null,focus=null,filterDep=0,filterColl='BASIC';
