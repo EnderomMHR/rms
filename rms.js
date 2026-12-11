@@ -120,7 +120,14 @@ function tick(t){
 }
 function centralAudit(t){let s=U(),result=Math.round(clamp(s.satisfaction*.55+s.reputation*.3+(rolling(t).margin??0)*.15,0,100));s.reports.push('Audyt '+isoDay(t)+': '+result+'%');note('Centrala: audyt '+result+'%.');if(result<50&&Math.random()<.5){let manager=active().find(x=>x.role===0);if(manager){manager.left=true;note('Centrala zakończyła współpracę z '+manager.name+'.')}}if(result<40&&Math.random()<.5){let team=active().filter(x=>x.role===1);team.slice(0,Math.floor(team.length/2)).forEach(x=>{x.left=true;note('Centrala zakończyła współpracę z '+x.name+'.')})}}
 const oldUpdate=updateClock,oldRender=renderGame,oldMenu=menu,oldPanel=openPanel;
-function dayCutoff(k){let start=Date.parse(k),end=dayBounds(start).b;return start+(Number.isFinite(end)?clamp(end,0,1440):1320)*60000}
+function dayCutoff(k){
+ let start=Date.parse(k),end=dayBounds(start).b;
+ if(start<game.opening&&!closedReason(start)){
+  let sh=U().shifts[k]||{},ends=active().map(p=>sh[p.id]).filter(x=>x&&!x.absent&&Number.isFinite(x.a)&&Number.isFinite(x.b)&&x.b>x.a).map(x=>x.b);
+  if(ends.length)end=Math.max(...ends);
+ }
+ return start+(Number.isFinite(end)?clamp(end,0,1440):1320)*60000;
+}
 function showDaySummary(){
  let s=U(),p=s.pendingDayEnd,el=document.getElementById('overlay');if(!p||!el)return;
  if(el.querySelector?.('[data-rms="finish-day"]'))return;
@@ -156,7 +163,7 @@ updateClock=function(){
  drawPeople();if(s.pendingDayEnd)showDaySummary();
 };
 renderGame=function(){date=null;graphMonth=null;graphPerson=null;focus=null;filterDep=0;filterColl='BASIC';orderType='';orderColor=colors[0];orderQuantities={};orderContext='';priceSearch='';priceDep='all';priceCollection='all';init();oldRender();let p=document.querySelector('.main .section p.muted');if(p)p.textContent='Plan placówki · kliknij niebieską postać, aby otworzyć kartotekę.';updateClock()};
-menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.7 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.7 · wersja alfa · trzy niezależne zapisy lokalne'};
+menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.8 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.8 · wersja alfa · trzy niezależne zapisy lokalne'};
 function drawPeople(){let svg=document.querySelector('.main svg.plan');if(!svg||!game)return;let g=svg.querySelector('#rmsAgents');if(!g){g=document.createElementNS('http://www.w3.org/2000/svg','g');g.id='rmsAgents';svg.append(g)}let rs=rects(game),loc=z=>rs.find(r=>r.key===({'Strefa Kas':'z1','Strefa Przymierzalni':'z2','Strefa Damska':'d0','Strefa Męska':'d1','Strefa Dziecięca':'d2','Magazyn':'z3','Przerwa':'z4'}[z]||'d0'));let people=(U().pendingDayEnd?[]:present()).map((p,i)=>{let r=loc(assignment(p)?.zone),x=r.x+r.w*(.2+((i*37+minutes(game.now))%60)/100),y=r.y+r.h*(.3+((i*23+minutes(game.now))%55)/100);return `<circle class="agent" data-person="${p.id}" cx="${x}" cy="${y}" r="6" fill="#3269b0" stroke="white" stroke-width="1.5"><title>${esc(p.name)} · ${esc(R[p.role])} · ${esc(assignment(p)?.zone||'Bez przydziału')}</title></circle>`});for(let i=0;i<Math.min(150,U().customers);i++){let r=rs.find(x=>x.key==='d'+(i%5)),x=r.x+r.w*(.1+((i*31+minutes(game.now))%80)/100),y=r.y+r.h*(.15+((i*17+minutes(game.now))%70)/100);people.push(`<circle cx="${x}" cy="${y}" r="3" fill="#547d67" stroke="white" stroke-width=".6"/>`)}g.innerHTML=people.join('')}
 const bt=(label,action,attrs='')=>`<button data-rms="${action}" ${attrs}>${esc(label)}</button>`,input=(key,value,type='text',extra='')=>`<input id="r-${key}" type="${type}" value="${esc(value)}" ${extra}>`,sel=(key,arr,val)=>`<select id="r-${key}">${arr.map((x,i)=>{let [v,n]=Array.isArray(x)?x:[i,x];return `<option value="${esc(v)}" ${String(v)===String(val)?'selected':''}>${esc(n)}</option>`}).join('')}</select>`,v=k=>document.getElementById('r-'+k)?.value,table=(headers,rows)=>`<div class="scroll"><table class="table"><thead><tr>${headers.map(x=>'<th>'+esc(x)+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
 let date= null,focus=null,filterDep=0,filterColl='BASIC';
