@@ -721,16 +721,17 @@ function geometryFor(g){let l=layoutConfig(g),key=JSON.stringify([g.area,g.z,g.d
    // A continuous shelf run on a department's top or bottom boundary, with end aisles.
    let depth=clamp(.6*Math.sqrt(PW*PH/g.area),6,14),module=clamp(.6*Math.sqrt(PW*PH/g.area),9,22),len=Math.max(0,r.w-46);
    let edges=[r.y,r.y+r.h-depth],y=edges.find(y=>!doorHit(r.x+23,y,len,depth))??edges[0];
-   let slots=Math.floor(len/module),shelfArea=0;
-   for(let j=0;j<slots;j++){let x=r.x+23+j*module;if(doorHit(x,y,module,depth))continue;add(r,x,y,module,depth,'shoe','#b9ac92',20);shelfArea+=module*depth}
-   // Only the occupied shelf sections become solid partition walls, preserving end passages.
-   let shelf=fixtures.filter(f=>f.region===r.key&&f.kind==='shoe');for(let f of shelf){let yy=y===r.y?y:y+depth;line(f.x,yy,f.x+f.w,yy)}
-   let top=r.y+Math.max(22,y===r.y?depth+24:22),bottom=r.y+r.h-Math.max(22,y!==r.y?depth+24:22),height=bottom-top;
-   let cols=Math.max(0,Math.floor((uw+22)/50)),rows=Math.max(0,Math.floor((height+22)/39)),cells=[];
+
+   let slots=Math.floor(len/module),shelfSlots=[];for(let j=0;j<slots;j++){let x=r.x+23+j*module;if(!doorHit(x,y,module,depth))shelfSlots.push(x)}
+   let top=r.y+Math.max(22,y===r.y?depth+24:22),bottom=r.y+r.h-Math.max(22,y!==r.y?depth+24:22),height=bottom-top,cols=Math.max(0,Math.floor((uw+22)/50)),rows=Math.max(0,Math.floor((height+22)/39)),cells=[];
    if(cols&&rows){let cw=uw/cols,ch=height/rows;for(let j=0;j<rows;j++)for(let i=0;i<cols;i++)cells.push({x:r.x+mw+i*cw+cw/2,y:top+j*ch+ch/2,w:Math.min(28,cw-22),h:Math.min(13,ch-22)})}
    cells=cells.filter(c=>c.w>=6&&c.h>=5&&!doorHit(c.x-c.w/2,c.y-c.h/2,c.w,c.h));
-   let garmentArea=0,accArea=0,goalG=shelfArea*2.4,goalA=shelfArea*.6;
-   for(let c of cells){let gRatio=goalG?garmentArea/goalG:0,aRatio=goalA?accArea/goalA:0;if(gRatio>=1&&aRatio>=1)break;let kind=(aRatio<gRatio||gRatio>=1)?'accessory':'garment',w=kind==='accessory'?Math.min(c.w,15):c.w,h=kind==='accessory'?Math.min(c.h,12):c.h;if(kind==='garment')garmentArea+=w*h;else accArea+=w*h;add(r,c.x-w/2,c.y-h/2,w,h,kind,kind==='garment'?'#f1f0eb':'#d9b8cb',kind==='garment'?60:80)}
+   let ga=cells.length?cells[0].w*cells[0].h:1,aa=cells.length?Math.min(cells[0].w,15)*Math.min(cells[0].h,12):1,sa=module*depth,best=null;
+   for(let ns=1;ns<=shelfSlots.length;ns++){let targetG=ns*sa*2.4/ga,targetA=ns*sa*.6/aa;for(let ng of new Set([Math.max(1,Math.floor(targetG)),Math.max(1,Math.ceil(targetG))]))for(let na of new Set([Math.max(1,Math.floor(targetA)),Math.max(1,Math.ceil(targetA))])){if(ng+na>cells.length)continue;let total=ng*ga+na*aa+ns*sa,err=Math.abs(ng*ga/total-.6)+Math.abs(na*aa/total-.15)+Math.abs(ns*sa/total-.25),score=total*(1-Math.min(.95,err*2.5));if(!best||score>best.score)best={ns,ng,na,score}}}
+   if(!best){let ns=Math.min(shelfSlots.length,Math.max(1,Math.round(cells.length/2))),na=cells.length>=2?1:0;best={ns,ng:cells.length-na,na}}
+   for(let x of shelfSlots.slice(0,best.ns)){let f=add(r,x,y,module,depth,'shoe','#b9ac92',20);let yy=y===r.y?y:y+depth;line(f.x,yy,f.x+f.w,yy)}
+   for(let [i,c] of cells.slice(0,best.ng+best.na).entries()){let kind=i<best.ng?'garment':'accessory',w=kind==='accessory'?Math.min(c.w,15):c.w,h=kind==='accessory'?Math.min(c.h,12):c.h;add(r,c.x-w/2,c.y-h/2,w,h,kind,kind==='garment'?'#f1f0eb':'#d9b8cb',kind==='garment'?60:80)}
+
   }else if(r.key==='z1'){
    // Counters form a single row parallel to a wall with a staff aisle behind.
    let n=Math.min(100,g.cash),width=Math.min(32,(r.w-48)/n),h=10,xx=r.x+(r.w-width*n)/2,y=r.y+23;
@@ -770,7 +771,7 @@ function furnitureCategory(p){return shoes.has(p.type)?'shoe':noSize(p.type)?'ac
 function furnitureCapacity(p,g=game){return geometryFor(g).typeCap[p.dep]?.[furnitureCategory(p)]||0}
 const legacySetupValid=setupValid,legacyUpdateSetup=updateSetup,legacyRenderSetup=renderSetup;
 rects=layoutRects;
-plan=function(g,live){if(![...g.z,...g.d].every(v=>Number.isFinite(v)&&v>0)||Math.abs(sum(g.z)-100)>1e-6||Math.abs(sum(g.d)-100)>1e-6)return '<p class="warning">Uzupełnij poprawny podział.</p>';let geo=geometryFor(g),body=geo.rs.map(r=>'<rect x="'+r.x+'" y="'+r.y+'" width="'+r.w+'" height="'+r.h+'" fill="'+r.c+'" stroke="#ffffff" stroke-width=".8"/>'+(r.w>45&&r.h>22?'<text x="'+(r.x+r.w/2)+'" y="'+(r.y+13)+'" text-anchor="middle" fill="#273648" font-size="'+Math.min(12,r.w/(r.label.length*.55))+'" font-weight="700">'+esc(r.label)+'</text>':'')+(r.w>60&&r.h>45?'<text x="'+(r.x+r.w/2)+'" y="'+(r.y+r.h-4)+'" text-anchor="middle" fill="#354456" font-size="9">'+num(r.area)+' m²</text>':'')).join(''),furniture=geo.fixtures.map(f=>'<rect x="'+f.x+'" y="'+f.y+'" width="'+f.w+'" height="'+f.h+'" rx="2" fill="'+f.fill+'" stroke="#82909d"><title>'+esc(f.capacity?({garment:'Odzież',accessory:'Akcesoria',shoe:'Obuwie'}[f.kind]||'Mebel')+' · '+f.capacity+' szt.':f.kind==='cash'?'Stanowisko kasowe':f.kind==='fitting'?'Kabina':f.kind==='table'?'Stół':f.kind==='drop'?'Blat przymierzalni':f.kind==='toilet'?'Toaleta':f.kind==='kitchen'?'Aneks kuchenny':'Regał magazynowy')+'</title></rect>').join(''),walls=geo.walls.map(w=>'<line x1="'+w.x1+'" y1="'+w.y1+'" x2="'+w.x2+'" y2="'+w.y2+'" stroke="#354250" stroke-width="4" stroke-linecap="square"/>').join(''),doors=geo.doors.map(d=>{let hor=d.edge==='top'||d.edge==='bottom',tx=d.x-(d.nx||0)*16,ty=d.y-(d.ny||0)*16,ext=d.kind==='main'||d.kind==='staff';return '<g><line '+(d.kind==='main'?'id="rmsMainDoor" ':'')+'x1="'+(d.x-(hor?d.width/2:0))+'" y1="'+(d.y-(hor?0:d.width/2))+'" x2="'+(d.x+(hor?d.width/2:0))+'" y2="'+(d.y+(hor?0:d.width/2))+'" stroke="'+(d.kind==='main'?'#33866b':d.kind==='staff'?'#3269b0':'#946c35')+'" stroke-width="'+(d.kind==='open'?2:4)+'" stroke-dasharray="7 3"/>'+(ext?'<text x="'+tx+'" y="'+ty+'" text-anchor="middle" dominant-baseline="middle" font-size="9" fill="#e1e9f4" '+(!hor?'transform="rotate(-90 '+tx+' '+ty+')"':'')+'>'+(d.kind==='main'?'WEJŚCIE KLIENTÓW':'WEJŚCIE PERSONELU')+'</text>':'')+'</g>'}).join('');return '<svg class="plan" viewBox="-35 -35 970 570" role="img" aria-label="Plan sklepu">'+body+furniture+walls+doors+'</svg><div class="legend"><small>Pojemność mebli salonu: <strong>'+num(salesCapacity(g))+' szt.</strong></small> · <small>zielone – wejście klientów; niebieskie – wejście personelu</small></div>'};
+plan=function(g,live){if(![...g.z,...g.d].every(v=>Number.isFinite(v)&&v>0)||Math.abs(sum(g.z)-100)>1e-6||Math.abs(sum(g.d)-100)>1e-6)return '<p class="warning">Uzupełnij poprawny podział.</p>';let geo=geometryFor(g),body=geo.rs.map(r=>'<rect x="'+r.x+'" y="'+r.y+'" width="'+r.w+'" height="'+r.h+'" fill="'+r.c+'" stroke="#ffffff" stroke-width=".8"/>'+(r.w>45&&r.h>22?'<text x="'+(r.x+r.w/2)+'" y="'+(r.y+13)+'" text-anchor="middle" fill="#273648" font-size="'+Math.min(12,r.w/(r.label.length*.55))+'" font-weight="700">'+esc(r.label)+'</text>':'')+(r.w>60&&r.h>45?'<text x="'+(r.x+r.w/2)+'" y="'+(r.y+r.h-4)+'" text-anchor="middle" fill="#354456" font-size="9">'+num(r.area)+' m²</text>':'')).join(''),furniture=geo.fixtures.map(f=>'<rect '+(f.kind==='cash'?'id="rms-cash-'+f.number+'" ':'')+'x="'+f.x+'" y="'+f.y+'" width="'+f.w+'" height="'+f.h+'" rx="2" fill="'+f.fill+'" stroke="#82909d"><title>'+esc(f.capacity?({garment:'Odzież',accessory:'Akcesoria',shoe:'Obuwie'}[f.kind]||'Mebel')+' · '+f.capacity+' szt.':f.kind==='cash'?'Stanowisko kasowe':f.kind==='fitting'?'Kabina':f.kind==='table'?'Stół':f.kind==='drop'?'Blat przymierzalni':f.kind==='toilet'?'Toaleta':f.kind==='kitchen'?'Aneks kuchenny':'Regał magazynowy')+'</title></rect>').join(''),walls=geo.walls.map(w=>'<line x1="'+w.x1+'" y1="'+w.y1+'" x2="'+w.x2+'" y2="'+w.y2+'" stroke="#354250" stroke-width="4" stroke-linecap="square"/>').join(''),doors=geo.doors.map(d=>{let hor=d.edge==='top'||d.edge==='bottom',tx=d.x-(d.nx||0)*16,ty=d.y-(d.ny||0)*16,ext=d.kind==='main'||d.kind==='staff';return '<g><line '+(d.kind==='main'?'id="rmsMainDoor" ':'')+'x1="'+(d.x-(hor?d.width/2:0))+'" y1="'+(d.y-(hor?0:d.width/2))+'" x2="'+(d.x+(hor?d.width/2:0))+'" y2="'+(d.y+(hor?0:d.width/2))+'" stroke="'+(d.kind==='main'?'#33866b':d.kind==='staff'?'#3269b0':'#946c35')+'" stroke-width="'+(d.kind==='open'?2:4)+'" stroke-dasharray="7 3"/>'+(ext?'<text x="'+tx+'" y="'+ty+'" text-anchor="middle" dominant-baseline="middle" font-size="9" fill="#e1e9f4" '+(!hor?'transform="rotate(-90 '+tx+' '+ty+')"':'')+'>'+(d.kind==='main'?'WEJŚCIE KLIENTÓW':'WEJŚCIE PERSONELU')+'</text>':'')+'</g>'}).join('');return '<svg class="plan" viewBox="-35 -35 970 570" role="img" aria-label="Plan sklepu">'+body+furniture+walls+doors+'</svg><div class="legend"><small>Pojemność mebli salonu: <strong>'+num(salesCapacity(g))+' szt.</strong></small> · <small>zielone – wejście klientów; niebieskie – wejście personelu</small></div>'};
 function layoutSelect(key,opts,selected){return '<select data-layout="'+key+'">'+opts.map(([v,n])=>'<option value="'+esc(v)+'" '+(String(v)===String(selected)?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select>'}
 function layoutEditor(){let l=layoutConfig(draft),valid=[...draft.z,...draft.d].every(x=>Number.isFinite(x)&&x>0)&&Math.abs(sum(draft.z)-100)<1e-6&&Math.abs(sum(draft.d)-100)<1e-6,geo=valid?geometryFor(draft):null;return '<div class="section" style="margin-top:12px"><h3>Układ pomieszczeń i wejścia</h3><p class="muted">Układ modułowy: wybór zamienia miejsca elementów.</p><label class="field">Zaplecze '+layoutSelect('side',[['right','Po prawej'],['left','Po lewej']],l.side)+'</label><h4>Pomieszczenia od góry do dołu</h4>'+l.rooms.map((r,i)=>'<label class="field">'+(i+1)+'. '+layoutSelect('room-'+i,[1,2,3,4].map(j=>[j,zones[j][0]]),r)+'</label>').join('')+'<h4>Działy salonu (pierwsze 2 / kolejne 3)</h4>'+l.departments.map((r,i)=>'<label class="field">'+(i+1)+'. '+layoutSelect('dep-'+i,deps.map((d,j)=>[j,d[0]]),r)+'</label>').join('')+(geo?'<h4>Wejścia zewnętrzne</h4><label class="field">Główne wejście '+layoutSelect('main',entranceChoices(geo.rs,false).map(x=>[x.value,x.label]),geo.main?.value)+'</label><label class="field">Położenie na ścianie <input type="range" min="15" max="85" step="5" data-layout="mainOffset" value="'+l.mainOffset*100+'"></label><label class="field">Wejście pracowników '+layoutSelect('staff',entranceChoices(geo.rs,true).map(x=>[x.value,x.label]),geo.staff?.value)+'</label><label class="field">Położenie na ścianie <input type="range" min="15" max="85" step="5" data-layout="staffOffset" value="'+l.staffOffset*100+'"></label>':'')+'</div>'}
 setupValid=function(){return legacySetupValid()&&!layoutProblems(draft).length};
@@ -861,27 +862,115 @@ updateClock=function(){
  drawPeople();let live=document.getElementById('rms-support-live');if(live&&!live.querySelector('details[open]'))live.innerHTML=supportStatusHTML();updateNotificationBadges();if(s.pendingDayEnd)showDaySummary();
 };
 renderGame=function(){date=null;graphMonth=null;graphPerson=null;focus=null;employeeCalendarMonth=null;filterDep=0;filterColl='BASIC';orderType='';orderColor=colors[0];orderQuantities={};orderContext='';orderSelectedAt=null;priceSearch='';priceDep='all';priceCollection='all';priceTab='regular';init();oldRender();updateNotificationBadges();let p=document.querySelector('.main .section p.muted');if(p)p.textContent='Plan placówki · kliknij niebieską postać, aby otworzyć kartotekę.';updateClock()};
-menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.32 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.32 · wersja alfa · trzy niezależne zapisy lokalne'};
+menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.33 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.33 · wersja alfa · trzy niezależne zapisy lokalne'};
 
 
 let agentPlan=null,agentGame=null,agentNodes=new Map(),customerNodes=new Map(),visualSeed=1234567,agentNav=null,rafRunning=false,lastAgentFrame=0,customerSequence=0;
 function visualRandom(){visualSeed=(Math.imul(1664525,visualSeed)+1013904223)>>>0;return visualSeed/4294967296}
 function agentRegionKeys(zone){return zone==='Salon'?['d0','d1','d2','d3','d4']:zone==='Strefa Dziecięca'?['d2','d3','d4']:[({'Strefa Kas':'z1','Strefa Przymierzalni':'z2','Strefa Damska':'d0','Strefa Męska':'d1','Magazyn':'z3','Przerwa':'z4'}[zone]||'d0')]}
-function randomAgentPoint(zone,nav){let keys=agentRegionKeys(zone).filter(k=>nav.regions[k]?.length),key=keys[Math.floor(visualRandom()*keys.length)],pool=nav.regions[key];return pool?.length?{...nav.point(pool[Math.floor(visualRandom()*pool.length)]),key}:nav.main?.inner}
+function randomAgentPoint(zone,nav){let keys=agentRegionKeys(zone).filter(k=>nav.regions[k]?.length),key=keys[Math.floor(visualRandom()*keys.length)],pool=(nav.regions[key]||[]).filter(i=>{let p=nav.point(i);return !(key==='z2'&&nav.geo.cabins.some(c=>nav.inRect(p,c.fixture)))&&!(key==='z4'&&nav.geo.toilet&&nav.inRect(p,nav.geo.toilet.bounds))});return pool?.length?{...nav.point(pool[Math.floor(visualRandom()*pool.length)]),key}:nav.main?.inner}
 function makeAgent(g,id,point,employee){let ns='http://www.w3.org/2000/svg',el=document.createElementNS(ns,'circle'),title=document.createElementNS(ns,'title');el.setAttribute('r',employee?'5':'3');el.setAttribute('fill',employee?'#3269b0':'#547d67');el.setAttribute('stroke','white');el.setAttribute('stroke-width',employee?'1.3':'.7');el.setAttribute('cx',String(point.x));el.setAttribute('cy',String(point.y));el.style.transition='none';if(employee){el.setAttribute('class','agent');el.setAttribute('data-person',id)}else el.setAttribute('pointer-events','none');el.append(title);g.append(el);return {el,title,pos:{...point},path:[],zone:null,next:0,trip:false,exiting:false}}
 function setAgentTarget(a,target,nav){if(!target)return false;let anchor=a.path[0]||a.pos,path=routePoints(nav,anchor,target);if(path===null)return false;a.path=(a.path.length?[anchor]:[]).concat(path);return true}
 function stepAgent(a,dist){while(a.path.length&&dist>0){let to=a.path[0],dx=to.x-a.pos.x,dy=to.y-a.pos.y,n=Math.hypot(dx,dy);if(n<=dist+1e-8){a.pos={...to};a.path.shift();dist-=n}else{a.pos={x:a.pos.x+dx/n*dist,y:a.pos.y+dy/n*dist};dist=0}}a.el.setAttribute('cx',String(a.pos.x));a.el.setAttribute('cy',String(a.pos.y))}
 function agentFrame(now){if(!game||!agentPlan||agentGame!==game||agentPlan!==document.querySelector('.main svg.plan')){rafRunning=false;lastAgentFrame=0;return}let dt=lastAgentFrame?Math.min(.1,(now-lastAgentFrame)/1000):0;lastAgentFrame=now;if(!game.paused&&!U().pendingDayEnd&&!document.hidden){for(let a of agentNodes.values())stepAgent(a,dt*180);for(let a of customerNodes.values())stepAgent(a,dt*85)}if(typeof requestAnimationFrame==='function')requestAnimationFrame(agentFrame);else rafRunning=false}
 function openDoorWorker(t){let b=dayBounds(t),m=minutes(t);if(dayStart(t)<dayStart(game.opening)||closedReason(t)||m<b.from-10||m>b.from+1)return null;let lead=U().leaders[isoDay(t)]?.[0]||[];return present(t).find(p=>p.role<3&&lead.includes(p.id)&&assignment(p,t)?.zone!=='Przerwa')?.id||null}
 function visibleWorkers(t){if(closedReason(t)||U().pendingDayEnd)return [];let m=minutes(t);return active().filter(p=>{let sh=todayShift(p,t);return sh&&contractValid(p,t)&&!absenceAt(p,t)&&m>=sh.a-8&&m<sh.b+5})}
-function drawPeople(){let svg=document.querySelector('.main svg.plan');if(!svg||!game)return;let ns='http://www.w3.org/2000/svg',g=svg.querySelector('#rmsAgents'),nav=buildNav(game);if(!nav.main||!nav.staff)return;if(!g||agentPlan!==svg||agentGame!==game||agentNav!==nav){if(g)g.remove();g=document.createElementNS(ns,'g');g.id='rmsAgents';svg.append(g);agentNodes=new Map();customerNodes=new Map();agentPlan=svg;agentGame=game;agentNav=nav}
+
+let visualCash=new Map(),wcOwner=null,wcQueue=[],visualDay='';
+function sameTarget(a,p){return p&&a.goal&&p.index===a.goal.index&&p.door===a.goal.door}
+function goAgent(a,p,nav){if(!p)return false;if(sameTarget(a,p))return true;if(setAgentTarget(a,p,nav)){a.goal=p;return true}return false}
+function arrivedAgent(a){return !a.path.length}
+function queueSpots(nav,key,target,count,exclude=()=>false){
+ if(!target||!count)return [];
+ let distance=p=>(p.x-target.x)**2+(p.y-target.y)**2,pool=(nav.regions[key]||[]).map(nav.point).filter(p=>!exclude(p)).sort((a,b)=>distance(a)-distance(b)||a.index-b.index),out=[];
+ for(let p of pool){if(out.every(q=>Math.hypot(q.x-p.x,q.y-p.y)>=12)){out.push(p);if(out.length>=count)break}}
+ if(out.length<count&&key!=='z4'){let extra=['d0','d1','d2','d3','d4'].flatMap(k=>nav.regions[k]).map(nav.point).sort((a,b)=>distance(a)-distance(b));for(let p of extra){if(out.every(q=>Math.hypot(q.x-p.x,q.y-p.y)>=12)){out.push(p);if(out.length>=count)break}}}
+ return out
+}
+function assignVisualCash(nav,t,people,opener){
+ let usable=Math.max(0,game.cash-((U().effects['Awaria terminala']||0)>t?1:0)),m=minutes(t),workers=people.filter(p=>{let sh=todayShift(p,t);return m>=sh.a&&m<sh.b&&p.id!==opener&&workAssignment(p,t)?.zone==='Strefa Kas'}).sort((a,b)=>Number(!!workAssignment(a,t)?.temporary)-Number(!!workAssignment(b,t)?.temporary)||a.name.localeCompare(b.name,'pl')).slice(0,usable),ids=new Set(workers.map(p=>p.id));
+ for(let [id,i] of visualCash)if(!ids.has(id)||i>=usable||!nav.stations[i]?.worker)visualCash.delete(id);
+ for(let p of workers)if(!visualCash.has(p.id)){let i=nav.stations.findIndex((x,i)=>i<usable&&x.worker&&x.customer&&![...visualCash.values()].includes(i));if(i>=0)visualCash.set(p.id,i)}
+ return visualCash
+}
+function activeVisualCash(nav){let out=[];for(let [id,i] of visualCash){let a=agentNodes.get(id),st=nav.stations[i];if(a&&st&&arrivedAgent(a)&&a.pos.index===st.worker.index)out.push(i)}return out}
+function wcWorker(a,p,t,nav,zone){
+ if(!nav.toilet?.inside||!nav.toilet?.outside)return false;
+ let eligible=zone==='Przerwa',owner=wcOwner===p.id;
+ if(owner&&!eligible&&a.wcState!=='leaving')a.wcState='leaving';
+ if(!eligible&&!owner){wcQueue=wcQueue.filter(id=>id!==p.id);a.wcState=null;return false}
+ if(eligible&&!a.wcState&&a.wcDay!==isoDay(t)&&visualRandom()<.12){a.wcState='waiting';a.wcDay=isoDay(t);wcQueue.push(p.id)}
+ if(a.wcState==='waiting'&&wcOwner===null&&wcQueue[0]===p.id){wcQueue.shift();wcOwner=p.id;a.wcState='inside';a.wcUntil=null}
+ if(a.wcState==='waiting'){let i=wcQueue.indexOf(p.id),spots=queueSpots(nav,'z4',nav.toilet.outside,wcQueue.length+1,q=>nav.inRect(q,nav.geo.toilet.bounds));goAgent(a,spots[i]||nav.toilet.outside,nav);return true}
+ if(a.wcState==='inside'){goAgent(a,nav.toilet.inside,nav);if(arrivedAgent(a)&&a.wcUntil==null)a.wcUntil=t+60000*(2+Math.floor(visualRandom()*3));if(a.wcUntil!=null&&t>=a.wcUntil)a.wcState='leaving';else return true}
+ if(a.wcState==='leaving'){goAgent(a,nav.toilet.outside,nav);if(!arrivedAgent(a))return true;if(wcOwner===p.id)wcOwner=null;a.wcState=null;a.goal=null}
+ return false
+}
+function fittingWorkerTarget(a,t,nav){
+ let busy=new Set([...customerNodes.values()].filter(c=>c.cabin!=null).map(c=>c.cabin)),free=nav.cabins.filter((c,i)=>!busy.has(i)&&c.inside&&![...agentNodes.values()].some(w=>w!==a&&w.fitPhase==='clean'&&w.goal?.index===c.inside.index));
+ if((a.fitPhase==='clean'||a.fitPhase==='return')&&arrivedAgent(a)){a.fitPhase='home';return nav.drop||randomAgentPoint('Strefa Przymierzalni',nav)}
+ if(fittingUnits()>0&&visualRandom()<.3){a.fitPhase='return';return randomAgentPoint('Salon',nav)}
+ if(free.length&&visualRandom()<.24){a.fitPhase='clean';return free[Math.floor(visualRandom()*free.length)].inside}
+ a.fitPhase='home';return nav.drop||randomAgentPoint('Strefa Przymierzalni',nav)
+}
+function customerState(a,state,t){a.state=state;a.until=null;a.next=t;a.goal=null;a.waitSince=t}
+function customerExit(a,t,nav){customerState(a,'exit',t);a.exiting=true;goAgent(a,nav.main.outer,nav)}
+function customerBrowse(a,t,nav){customerState(a,'browse',t);goAgent(a,randomAgentPoint('Salon',nav),nav);a.next=t+60000*(3+Math.floor(visualRandom()*7))}
+function customerAfterFitting(a,t,nav){let roll=visualRandom();if(roll<.55)customerState(a,'cash-wait',t);else if(roll<.84)customerBrowse(a,t,nav);else customerExit(a,t,nav)}
+function updateCustomers(g,nav,t){
+ let open=isOpen(t),desired=open?Math.min(120,Math.max(U().customers,Math.min(60,U().queue||0))):0,live=[...customerNodes.values()].filter(a=>!a.exiting);
+ let excess=Math.max(0,live.length-desired);for(let a of live.filter(a=>a.state==='browse').reverse()){if(excess<=0)break;customerExit(a,t,nav);excess--}
+ if(!open)for(let a of live){if(a.state==='fit'){customerState(a,'fit-out',t);goAgent(a,nav.cabins[a.cabin]?.outside||nav.drop,nav);a.closeAfterFit=true}else if(a.state==='fit-out')a.closeAfterFit=true;else customerExit(a,t,nav)}
+ for(let [id,a] of customerNodes){if(a.exiting&&arrivedAgent(a)){customerNodes.delete(id);a.el.remove()}}
+ live=[...customerNodes.values()].filter(a=>!a.exiting);for(let k=live.length;k<desired;k++){let id=++customerSequence,a=makeAgent(g,'c'+id,nav.main.outer,false);customerNodes.set(id,a);customerBrowse(a,t,nav)}
+ let openCash=activeVisualCash(nav),reservedCash=new Set(),occupiedCabins=new Set();
+ for(let a of customerNodes.values()){
+  if(a.cashSlot!=null&&a.state==='cash'){if(!openCash.includes(a.cashSlot)){a.cashSlot=null;customerState(a,open?'cash-wait':'exit',t);if(!open)customerExit(a,t,nav)}else reservedCash.add(a.cashSlot)}
+  if(a.cashSlot!=null&&a.exiting){let point=nav.stations[a.cashSlot]?.customer;if(point&&Math.hypot(a.pos.x-point.x,a.pos.y-point.y)<14)reservedCash.add(a.cashSlot);else a.cashSlot=null}
+  if(a.cabin!=null)occupiedCabins.add(a.cabin)
+ }
+ for(let a of customerNodes.values()){
+  if(a.exiting)continue;
+  if(a.state==='browse'&&arrivedAgent(a)&&t>=a.next){
+   let roll=visualRandom();if(roll<.22&&nav.cabins.length&&!a.tried){a.tried=true;customerState(a,'fit-wait',t)}
+   else if(roll<.65||U().queue>0)customerState(a,'cash-wait',t);else if(roll<.83)customerBrowse(a,t,nav);else customerExit(a,t,nav)
+  }
+  if(a.state==='cash'&&arrivedAgent(a)){if(a.until==null)a.until=t+60000*(1+Math.floor(visualRandom()*3));if(t>=a.until)customerExit(a,t,nav)}
+  if(a.state==='fit'&&arrivedAgent(a)){if(a.until==null)a.until=t+60000*(4+Math.floor(visualRandom()*6));if(t>=a.until){customerState(a,'fit-out',t);goAgent(a,nav.cabins[a.cabin]?.outside||nav.drop,nav)}}
+  if(a.state==='fit-out'&&arrivedAgent(a)){occupiedCabins.delete(a.cabin);a.cabin=null;if(a.closeAfterFit){customerExit(a,t,nav)}else{customerState(a,'drop',t);goAgent(a,nav.drop||randomAgentPoint('Strefa Przymierzalni',nav),nav)}}
+  if(a.state==='drop'&&arrivedAgent(a)){if(a.until==null)a.until=t+60000;if(t>=a.until)customerAfterFitting(a,t,nav)}
+ }
+ let waiting=state=>[...customerNodes.values()].filter(a=>a.state===state&&!a.exiting).sort((a,b)=>a.waitSince-b.waitSince),cashQ=waiting('cash-wait'),fitQ=waiting('fit-wait');
+ if(open){for(let a of cashQ){let slot=openCash.find(i=>!reservedCash.has(i));if(slot===undefined)break;if(goAgent(a,nav.stations[slot].customer,nav)){customerState(a,'cash',t);a.goal=nav.stations[slot].customer;a.cashSlot=slot;reservedCash.add(slot)}}
+ for(let a of fitQ){let free=nav.cabins.map((c,i)=>i).filter(i=>!occupiedCabins.has(i)&&nav.cabins[i].inside&&!([...agentNodes.values()].some(w=>w.fitPhase==='clean'&&(w.goal?.index===nav.cabins[i].inside.index||w.pos.index===nav.cabins[i].inside.index))));if(!free.length)break;let i=free[Math.floor(visualRandom()*free.length)];if(goAgent(a,nav.cabins[i].inside,nav)){customerState(a,'fit',t);a.goal=nav.cabins[i].inside;a.cabin=i;occupiedCabins.add(i)}}}
+ cashQ=waiting('cash-wait');fitQ=waiting('fit-wait');
+ let cashAnchor=nav.stations[0]?.customer||nav.nearest({x:0,y:0},'z1'),cashSpots=queueSpots(nav,'z1',cashAnchor,cashQ.length,p=>nav.stations.some(c=>c.worker&&Math.hypot(p.x-c.worker.x,p.y-c.worker.y)<14||c.customer&&Math.hypot(p.x-c.customer.x,p.y-c.customer.y)<12)||p.y<=(nav.geo.stations[0]?.fixture.y||0));
+ let fitSpots=queueSpots(nav,'z2',nav.drop||nav.cabins[0]?.outside,fitQ.length,p=>nav.geo.cabins.some(c=>nav.inRect(p,c.fixture))||nav.cabins.some(c=>c.outside&&Math.hypot(p.x-c.outside.x,p.y-c.outside.y)<10)||nav.drop&&Math.hypot(p.x-nav.drop.x,p.y-nav.drop.y)<12);
+ for(let [i,a] of cashQ.entries())goAgent(a,cashSpots[i]||cashAnchor,nav);for(let [i,a] of fitQ.entries())goAgent(a,fitSpots[i]||nav.drop,nav);
+ let labels={browse:'Na salonie','cash-wait':'Kolejka do kas',cash:'Przy kasie','fit-wait':'Kolejka do przymierzalni',fit:'Przymierzanie','fit-out':'Opuszcza kabinę',drop:'Odkłada towar',exit:'Wychodzi'};for(let a of customerNodes.values())a.title.textContent='Klient · '+(labels[a.state]||'Na salonie')
+}
+
+function drawPeople(){
+ let svg=document.querySelector('.main svg.plan');if(!svg||!game)return;let ns='http://www.w3.org/2000/svg',g=svg.querySelector('#rmsAgents'),nav=buildNav(game);if(!nav.main||!nav.staff)return;
+ if(!g||agentPlan!==svg||agentGame!==game||agentNav!==nav||visualDay!==isoDay(game.now)){if(g)g.remove();g=document.createElementNS(ns,'g');g.id='rmsAgents';svg.append(g);agentNodes=new Map();customerNodes=new Map();visualCash=new Map();wcOwner=null;wcQueue=[];visualDay=isoDay(game.now);agentPlan=svg;agentGame=game;agentNav=nav}
  let t=game.now,m=minutes(t),people=visibleWorkers(t),ids=new Set(people.map(p=>p.id)),opener=openDoorWorker(t),door=svg.querySelector('#rmsMainDoor');if(door){door.setAttribute('stroke',isOpen(t)?'#33866b':'#9a4f49');door.setAttribute('stroke-dasharray',isOpen(t)?'7 3':'none')}
- for(let [pid,a] of agentNodes)if(!ids.has(pid)){a.el.remove();agentNodes.delete(pid)}
- for(let p of people){let sh=todayShift(p,t),before=m<sh.a,after=m>=sh.b,assign=workAssignment(p,t),zone=before?'Przerwa':after?'Wyjście':p.id===opener?'Otwarcie sklepu':assign?.zone||'Salon',a=agentNodes.get(p.id);if(!a){let spawn=before||m<=sh.a+1?nav.staff.outer:randomAgentPoint(zone==='Wyjście'||zone==='Otwarcie sklepu'?'Salon':zone,nav);if(!spawn)continue;a=makeAgent(g,p.id,spawn,true);agentNodes.set(p.id,a)}let tasks=assign?.tasks||[],carry=tasks.some(x=>x==='Towarowanie z magazynu'||x==='Wykładanie dostawy')&&agentRegionKeys(zone).some(k=>k.startsWith('d')),mode=carry?zone+'|transport':zone;
- if(a.zone!==mode||!a.path.length&&!game.paused&&t>=a.next){let target;if(after)target=nav.staff.outer;else if(p.id===opener)target=nav.main.inner;else if(carry){a.trip=a.zone===mode?!a.trip:true;target=randomAgentPoint(a.trip?'Magazyn':zone,nav)}else target=randomAgentPoint(zone,nav);if(setAgentTarget(a,target,nav)){a.zone=mode;a.next=t+60000*(2+Math.floor(visualRandom()*4))}}a.title.textContent=p.name+' · '+R[p.role]+' · '+(before?'Przed zmianą – socjal':after?'Koniec zmiany':zone)+(assign?.temporary?' · '+assign.temporary:'')+(carry?(a.trip?' · po towar do magazynu':' · na dział z towarem'):'')}
- let desired=isOpen(t)?Math.min(120,U().customers):0,live=[...customerNodes.values()].filter(a=>!a.exiting);while(live.length>desired){let a=live.pop();a.exiting=true;setAgentTarget(a,nav.main.outer,nav)}for(let [cid,a] of customerNodes){if(a.exiting&&!a.path.length){a.el.remove();customerNodes.delete(cid);continue}if(!a.exiting&&!a.path.length&&!game.paused&&t>=a.next){setAgentTarget(a,randomAgentPoint(visualRandom()<.12?'Strefa Przymierzalni':visualRandom()<.15?'Strefa Kas':'Salon',nav),nav);a.next=t+60000*(3+Math.floor(visualRandom()*7))}}
- for(let k=live.length;k<desired;k++){let cid=++customerSequence,a=makeAgent(g,'c'+cid,nav.main.outer,false);customerNodes.set(cid,a);setAgentTarget(a,randomAgentPoint('Salon',nav),nav);a.next=t+60000*(3+Math.floor(visualRandom()*7))}
- if(!rafRunning&&typeof requestAnimationFrame==='function'){rafRunning=true;lastAgentFrame=0;requestAnimationFrame(agentFrame)}}
+ for(let [pid,a] of agentNodes)if(!ids.has(pid)){a.el.remove();agentNodes.delete(pid);if(wcOwner===pid)wcOwner=null}
+ wcQueue=wcQueue.filter(id=>ids.has(id));assignVisualCash(nav,t,people,opener);
+ for(let p of people){
+  let sh=todayShift(p,t),before=m<sh.a,after=m>=sh.b,assign=workAssignment(p,t),zone=before?'Przerwa':after?'Wyjście':p.id===opener?'Otwarcie sklepu':assign?.zone||'Salon',a=agentNodes.get(p.id);
+  if(!a){let spawn=before||m<=sh.a+1?nav.staff.outer:randomAgentPoint(zone==='Wyjście'||zone==='Otwarcie sklepu'?'Salon':zone,nav);if(!spawn)continue;a=makeAgent(g,p.id,spawn,true);agentNodes.set(p.id,a)}
+  if(wcWorker(a,p,t,nav,zone)){a.zone='WC';a.title.textContent=p.name+' · '+(a.wcState==='waiting'?'Kolejka do toalety':'Toaleta');continue}
+  let station=visualCash.get(p.id);
+  if(station!==undefined&&nav.stations[station]?.worker){goAgent(a,nav.stations[station].worker,nav);a.zone='cash:'+station;a.title.textContent=p.name+' · Kasa '+(station+1)+(assign?.temporary?' · '+assign.temporary:'');continue}
+  let tasks=assign?.tasks||[],carry=tasks.some(x=>x==='Towarowanie z magazynu'||x==='Wykładanie dostawy')&&agentRegionKeys(zone).some(k=>k.startsWith('d')),mode=carry?zone+'|transport':zone;
+  if(zone!=='Strefa Przymierzalni')a.fitPhase=null;
+  if(a.zone!==mode||!a.path.length&&!game.paused&&t>=a.next){let target;if(after)target=nav.staff.outer;else if(p.id===opener)target=nav.main.inner;else if(carry){a.trip=a.zone===mode?!a.trip:true;target=randomAgentPoint(a.trip?'Magazyn':zone,nav)}else if(zone==='Strefa Przymierzalni'){if(a.zone!==mode){a.fitPhase='home';target=nav.drop||randomAgentPoint(zone,nav)}else target=fittingWorkerTarget(a,t,nav)}else target=randomAgentPoint(zone,nav);if(goAgent(a,target,nav)){a.zone=mode;a.next=t+60000*(zone==='Strefa Przymierzalni'?4+Math.floor(visualRandom()*5):2+Math.floor(visualRandom()*4))}}
+  a.title.textContent=p.name+' · '+R[p.role]+' · '+(before?'Przed zmianą – socjal':after?'Koniec zmiany':zone)+(assign?.temporary?' · '+assign.temporary:'')+(carry?(a.trip?' · po towar do magazynu':' · na dział z towarem'):'')
+ }
+ let opened=new Set(activeVisualCash(nav));for(let i=0;i<nav.stations.length;i++){let el=svg.querySelector('#rms-cash-'+(i+1));if(el)el.setAttribute('fill',opened.has(i)?'#8bc5a6':'#e5e9ec')}
+ if(!game.paused)updateCustomers(g,nav,t);
+ if(!rafRunning&&typeof requestAnimationFrame==='function'){rafRunning=true;lastAgentFrame=0;requestAnimationFrame(agentFrame)}
+}
 const bt=(label,action,attrs='')=>`<button data-rms="${action}" ${attrs}>${esc(label)}</button>`,input=(key,value,type='text',extra='')=>`<input id="r-${key}" type="${type}" value="${esc(value)}" ${extra}>`,sel=(key,arr,val)=>`<select id="r-${key}">${arr.map((x,i)=>{let [v,n]=Array.isArray(x)?x:[i,x];return `<option value="${esc(v)}" ${String(v)===String(val)?'selected':''}>${esc(n)}</option>`}).join('')}</select>`,v=k=>document.getElementById('r-'+k)?.value,table=(headers,rows)=>`<div class="scroll"><table class="table"><thead><tr>${headers.map(x=>'<th>'+esc(x)+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
 let date= null,focus=null,filterDep=0,filterColl='BASIC';
 let employeeCalendarMonth=null;
