@@ -20,7 +20,58 @@ const U=()=>game.sim;
 const active=()=>U().staff.filter(p=>!p.left);
 const roleLimit=r=>r===0?1:r===1?Math.max(1,Math.ceil(game.area/450)):r===2?Math.max(1,Math.ceil(game.area/250)):Infinity;
 const weekDay=t=>(new Date(t).getUTCDay()+6)%7;
-function note(s){game.messages.push({time:game.now,text:s});if(game.messages.length>500)game.messages.splice(0,game.messages.length-500);toast(s)}
+
+function notificationPanel(text){
+ let t=String(text||'').toLocaleLowerCase('pl');
+ if(/preferencja grafikowa|prośba dotycząca grafiku|brak zaplanowanej obsady|dni bez obsady/.test(t)&&!/l4|nieobecność|urlop na żądanie/.test(t))return 'Grafik';
+ if(/nieobecność|zgłoszono l4|:\s*l4\b|urlop na żądanie/.test(t))return 'Organizacja Dnia';
+ if(/wniosek urlopowy|wniosku urlopowego|urlop zaległ|zaległe urlopy|urlopów zaległych|urlop wypoczynkowy|urlop macierzyński|urlop tacierzyński|urlop ojcowski|umowa wygasła|umowa .*kończy się|przedłuż.*umow|premię zespołową/.test(t))return 'Umowy i wynagrodzenia';
+ if(/nowa aplikacja|ogłoszenie opublikowane|rozmowa przeprowadzona|wycofał aplikację|odrzuca ofertę|^zatrudniono:/.test(t))return 'Rekrutacja';
+ if(/^dostawa:|^zamówiono |opóźnienie dostawy/.test(t))return 'Zamówienia i dostawy';
+ if(/promocj|wyprzedaż/.test(t))return 'Produkty i ceny';
+ if(/nowych kolekcji|utworzono kolekcję/.test(t))return 'Kolekcje';
+ if(/awaria terminala|problemy z klimatyzacją|zaplanuj zadanie reorganizacja/.test(t))return 'Organizacja Dnia';
+ if(/zakończono reorganizację/.test(t))return 'Ustawienia sklepu';
+ if(/nagły wzrost ruchu/.test(t))return 'Klienci';
+ if(/^centrala: miesięczna ocena rentowności/.test(t))return 'Finanse';
+ if(/zmiana nazwiska|kończy współpracę|zakończ.*współpracę|^awans:|przekazała ocenę|chciałbym stabilniejszego grafiku|zależy mi na rozwoju|potrzebuję więcej czasu|chciałbym częściej/.test(t))return 'Pracownicy';
+ if(/centrala|termin otwarcia|nowa placówka/.test(t))return 'Centrala';
+ return 'Wiadomości'
+}
+function initNotifications(){
+ if(!game)return;game.messages??=[];
+ let legacy=game.notificationSchema!==1,oldSave=!!game.sim;
+ for(let m of game.messages){if(!modules.includes(m.panel))m.panel=notificationPanel(m.text);if(typeof m.read!=='boolean')m.read=legacy&&oldSave}
+ game.notificationSchema=1
+}
+function notificationCounts(){let counts={};for(let m of game.messages||[]){if(m.read)continue;counts[m.panel]=(counts[m.panel]||0)+1}counts['Wiadomości']=(game.messages||[]).filter(m=>!m.read).length;return counts}
+function updateNotificationBadges(){
+ if(!game)return;let counts=notificationCounts();
+ for(let button of document.querySelectorAll('.nav button[data-panel]')){
+  let panelName=button.dataset.panel,n=counts[panelName]||0,badge=button.querySelector('.rms-notice-count');
+  if(!n){if(badge)badge.remove();button.removeAttribute('aria-label');continue}
+  if(!badge){badge=document.createElement('span');badge.className='rms-notice-count';badge.setAttribute('aria-hidden','true');button.append(badge)}
+  badge.textContent=String(n);button.setAttribute('aria-label',panelName+' – '+n+' nieprzeczytanych powiadomień')
+ }
+}
+function markNotificationsRead(panelName){
+ let changed=false;for(let m of game.messages||[]){if(!m.read&&(panelName==='Wiadomości'||m.panel===panelName)){m.read=true;changed=true}}
+ updateNotificationBadges();if(changed)save();return changed
+}
+function trimNotifications(){
+ let read=(game.messages||[]).filter(m=>m.read).length,extra=Math.max(0,read-500);if(extra)game.messages=game.messages.filter(m=>!m.read||extra--<=0)
+}
+function notificationHistory(panelName){
+ let all=panelName==='Wiadomości',messages=game.messages.filter(m=>all||m.panel===panelName),unread=messages.filter(m=>!m.read),recent=messages.slice(-10),selected=all?messages:messages.filter(m=>!m.read||recent.includes(m));
+ if(!all&&!messages.length)return '';
+ let rows=selected.slice().reverse().map(m=>'<div class="rms-notice-item'+(!m.read?' unread':'')+'"><small>'+esc(dateLabel(m.time))+' · '+esc(timeLabel(m.time))+(all?' · '+esc(m.panel):'')+(!m.read?' · Nowe':'')+'</small><p>'+esc(m.text)+'</p></div>').join('');
+ return '<div class="section rms-notice-history"><h3>Powiadomienia'+(!all?' z panelu':'')+'</h3><p class="muted">'+(unread.length?'Nowe powiadomienia: '+unread.length:'Brak nowych powiadomień')+'</p>'+(all?(rows||'<p class="muted">Brak wiadomości.</p>'):'<details '+(unread.length?'open':'')+'><summary>Pokaż wiadomości ('+selected.length+')</summary>'+rows+'</details>')+'</div>'
+}
+function note(text,panelName){
+ if(!game)return;initNotifications();let target=modules.includes(panelName)?panelName:notificationPanel(text);game.messages.push({time:game.now,text,panel:target,read:false});trimNotifications();updateNotificationBadges();toast(text);save()
+}
+window.rmsNotice=(text,panelName)=>note(text,panelName);
+
 // Public surname-only aggregate: Ministry of Digital Affairs, PESEL dataset 1681, older CSV copy (snapshot date not verified).
 // Source mirror: https://github.com/knaimadd/BazyDanychKuby/tree/main/wype%C5%82nianie/inputs
 // Nowak is also present in the 2026-01-20 PESEL-based source; rank weighting is game balance, not an exact population sample.
@@ -88,7 +139,7 @@ function registerAbsence(p,t,kind,days=1,reason=''){
  else if(kind==='uz'){if(p.role!==4)return false;days=1}
  else return false;
  let end=start+days*DAY,a={kind,start,end,reason};p.absences.push(a);
- note(p.name+': '+absenceLabel(a)+' '+isoDay(start)+(days>1?' – '+isoDay(end-DAY):'')+(reason?' · '+reason:'')+(kind==='demand'?'. Pozostało UŻ: '+leaveBalance(p,start).demandLeft:''));
+ note(p.name+': '+absenceLabel(a)+' '+isoDay(start)+(days>1?' – '+isoDay(end-DAY):'')+(reason?' · '+reason:'')+(kind==='demand'?'. Pozostało UŻ: '+leaveBalance(p,start).demandLeft:''),'Organizacja Dnia');
  return true;
 }
 function prefsOn(p,t){let k=isoDay(t);return (p.preferences||[]).filter(x=>x.date===k)}
@@ -98,7 +149,7 @@ function submitPreference(p,t,date,a,b,reason){
  let d=Date.parse(date),day=dayStart(t);if(!Number.isFinite(d)||new Date(t).getUTCDate()>20||monthKey(d)!==monthKey(nextMonth(day))||!reason?.trim()||!Number.isInteger(a)||!Number.isInteger(b)||a<0||b>1440||a>=b||!contractValid(p,d))return false;
  ensureAbsences(p);p.preferences.push({date,a,b,reason:reason.trim(),submitted:day});return true
 }
-function generatePreferences(p,t){if(new Date(t).getUTCDate()>20||p.preferenceMonth===monthKey(t))return;let start=nextMonth(t);p.preferenceMonth=monthKey(t);if(Math.random()>=.55)return;let count=rnd(1,3),done=new Set(),end=nextMonth(start),reasons=['Wizyta lekarska','Sprawy rodzinne','Zajęcia lub egzamin','Umówiona sprawa prywatna','Opieka nad bliskim','Ważne spotkanie'];for(let i=0;i<count;i++){let d=start+rnd(0,Math.round((end-start)/DAY)-1)*DAY,k=isoDay(d);if(done.has(k))continue;done.add(k);let [a,b]=Math.random()<.5?[0,1440]:pick([[480,900],[900,1320],[420,720],[720,1080]]);if(submitPreference(p,t,k,a,b,pick(reasons)))note(p.name+': preferencja grafikowa '+k+' · '+prefText(p,d))}}
+function generatePreferences(p,t){if(new Date(t).getUTCDate()>20||p.preferenceMonth===monthKey(t))return;let start=nextMonth(t);p.preferenceMonth=monthKey(t);if(Math.random()>=.55)return;let count=rnd(1,3),done=new Set(),end=nextMonth(start),reasons=['Wizyta lekarska','Sprawy rodzinne','Zajęcia lub egzamin','Umówiona sprawa prywatna','Opieka nad bliskim','Ważne spotkanie'];for(let i=0;i<count;i++){let d=start+rnd(0,Math.round((end-start)/DAY)-1)*DAY,k=isoDay(d);if(done.has(k))continue;done.add(k);let [a,b]=Math.random()<.5?[0,1440]:pick([[480,900],[900,1320],[420,720],[720,1080]]);if(submitPreference(p,t,k,a,b,pick(reasons)))note(p.name+': preferencja grafikowa '+k+' · '+prefText(p,d),'Grafik')}}
 function randomAbsence(p,t){
  let sh=todayShift(p,t);if(closedReason(t)||!sh||absenceAt(p,t))return;
  if(overlapsPreference(p,t,sh)&&!sh.preferenceChecked){sh.preferenceChecked=true;if(Math.random()<.4){let reason='Nieuwzględniona preferencja: '+prefText(p,t);if(p.role===4)registerAbsence(p,t,'uz',1,reason);else if(!registerAbsence(p,t,'demand',1,reason))registerAbsence(p,t,'sick',1,reason);return}}
@@ -140,7 +191,7 @@ function hrPanel(){let rows=active().flatMap(p=>p.leaveRequests.filter(r=>r.stat
  return '<div class="section"><h3>Wnioski urlopowe</h3>'+table(['Pracownik','Termin','Dni','Decyzja'],rows)+'<h3>Urlopy zaległe</h3>'+table(['Pracownik','Do zaplanowania','Zarezerwowane','Działania'],carry.map(({p,b})=>[esc(p.name),b.carry,b.carryReserved,b.carry&&new Date(game.now).getUTCMonth()>=5?bt('Wyznacz urlop','leave-force','data-id="'+p.id+'"'):'—']))+'<p class="muted">Od 1 czerwca można wyznaczyć zaległy urlop. Rozliczenie według najstarszej dostępnej puli. Termin: 30 września.</p></div>'
 }
 function init(){
- if(game.sim){initPromotions(game.sim);ensureContracts(game.sim);for(let p of game.sim.staff)ensureAbsences(p);cleanGeneratedSurnames(game.sim);initModelPrices(game.sim);game.sim.closedDates??={};game.sim.activeDay??=isoDay(game.now);game.sim.pendingDayEnd??=null;game.sim.effects??={};game.sim.reorg??=null;game.sim.auditMonth??='';game.sim.lastReview??=null;game.sim.conflicts??=[];game.sim.needs??={};return;}
+ initNotifications();if(game.sim){initPromotions(game.sim);ensureContracts(game.sim);for(let p of game.sim.staff)ensureAbsences(p);cleanGeneratedSurnames(game.sim);initModelPrices(game.sim);game.sim.closedDates??={};game.sim.activeDay??=isoDay(game.now);game.sim.pendingDayEnd??=null;game.sim.effects??={};game.sim.reorg??=null;game.sim.auditMonth??='';game.sim.lastReview??=null;game.sim.conflicts??=[];game.sim.needs??={};return;}
  game.sim={staff:[person(0,game.manager)],surnameSchema:1,vacancies:[],candidates:[],shifts:{},plans:{},leaders:{},stock:{},modelPrices:{},orders:[],collections:[],customAt:null,ledger:{},hoursUsed:{},last:Math.floor(game.now/Q)*Q,customers:0,queue:0,satisfaction:80,loyalty:45,reputation:80,visits:0,sales:0,transactions:0,losses:0,openingCosts:game.area*420+game.cash*6500+game.fit*2500,lastMonth:'',closed:false,events:[],budget:{},reports:[],lastAudit:null,layoutChanges:[],dailyRequests:[],closedDates:{},activeDay:isoDay(game.now),pendingDayEnd:null,effects:{},reorg:null,auditMonth:'',lastReview:null,conflicts:[],needs:{}};
  initPromotions(game.sim);ensureContracts(game.sim);for(let p of game.sim.staff)ensureAbsences(p);ensureMonth(game.now);
 }
@@ -206,7 +257,7 @@ function daily(t){
  let payroll=active().filter(p=>p.role!==4).reduce((a,p)=>a+Math.max(p.salary,minimum(t))*p.fraction*1.205/days,0);
  l.payroll+=payroll;l.overhead+=game.area*({ 'Galeria handlowa':85,'Park handlowy':55,'Samodzielny lokal':42}[game.location]||55)/days;
  for(let p of active()){if(p.student&&age(p)>=26)p.student=false;if(Math.random()<.002&&changeSurname(p)){note('Kadry: zmiana nazwiska – '+p.name)}if(Math.random()<.008){let request=pick(['poranki','popołudnia','mniej sobót','stabilny grafik']);s.needs[p.id]=request;p.mood=clamp(p.mood-6,0,100);note(p.name+': Prośba dotycząca grafiku – '+request+'.')}let sh=todayShift(p,t);if(sh&&s.needs[p.id]){let need=s.needs[p.id],ok=need==='poranki'?sh.a<840:need==='popołudnia'?sh.a>=720:need==='mniej sobót'?weekDay(t)!==5:true;p.mood=clamp(p.mood+(ok?.5:-1.5),0,100)}randomAbsence(p,t);if(Math.random()<.001+(100-p.mood)*.00007){p.left=true;note(p.name+' kończy współpracę.')}} 
- for(let v of s.vacancies.filter(v=>v.open)){if(Math.random()<.85){let p=person(v.role);p.vacancy=v.id;p.stage='Aplikacja';s.candidates.push(p)}}
+ for(let v of s.vacancies.filter(v=>v.open)){if(Math.random()<.85){let p=person(v.role);p.vacancy=v.id;p.stage='Aplikacja';s.candidates.push(p);note('Nowa aplikacja: '+p.name+' – '+R[p.role],'Rekrutacja')}}
  if(t>=game.opening&&Math.random()<.08){let event=pick(['Awaria terminala','Opóźnienie dostawy','Problemy z klimatyzacją','Nagły wzrost ruchu']);s.events.push({time:t,event});s.effects[event]=t+DAY;note(event)}
  if(d.getUTCDate()===1&&t>=game.opening){centralAudit(t);if(s.satisfaction>88&&Math.random()<.35){let premium=active().length*150;l.payroll+=premium;note('Centrala przyznała premię zespołową: '+money(premium))}}if(d.getUTCDate()===1&&t>=addMonths(game.opening,3)){let f=finance(dayStart(addMonths(t,-3)),t);if((f.margin!==null&&f.margin<=-50)||(f.revenue===0&&f.cost>0)){s.closed=true;game.paused=true;note('Centrala zamknęła placówkę: rentowność ostatnich 3 miesięcy '+(f.margin===null?'brak sprzedaży przy kosztach':num(f.margin)+'%')+'. Koniec rozgrywki.')}else note('Centrala: miesięczna ocena rentowności '+(f.margin===null?'brak sprzedaży':num(f.margin)+'%'))}
 }
@@ -275,7 +326,7 @@ function advanceWorkday(from){
   let previous=t;t+=DAY;steps++;
   game.now=t;s.activeDay=isoDay(t);
   daily(t);
-  if(previous<game.opening&&t>=game.opening)note('Nadszedł oficjalny termin otwarcia placówki.');
+  if(previous<game.opening&&t>=game.opening)note('Nadszedł oficjalny termin otwarcia placówki.','Centrala');
   shiftList=staffedShifts(t);
   if(s.closed||s.hrStop||shiftList.length||!nextStaffedDay(t)||steps>=366)break;
   skipped++;
@@ -308,10 +359,10 @@ updateClock=function(){
  oldUpdate();
  let metrics=document.querySelectorAll('.metric strong');if(metrics.length>=5){let f=rolling();metrics[0].textContent=s.closed?'Zamknięty przez centralę':s.pendingDayEnd?'Koniec dnia':game.now<game.opening?'W przygotowaniu':isOpen(game.now)?'Otwarty':'Zamknięty';metrics[2].textContent=f.margin===null?'—':num(f.margin)+'%';metrics[3].textContent=s.customers;metrics[4].textContent=s.pendingDayEnd?0:present().length}
  let pause=document.getElementById('pause');if(pause){pause.disabled=!!s.pendingDayEnd||s.closed;if(s.pendingDayEnd)pause.textContent='Koniec dnia'}
- drawPeople();if(s.pendingDayEnd)showDaySummary();
+ drawPeople();updateNotificationBadges();if(s.pendingDayEnd)showDaySummary();
 };
-renderGame=function(){date=null;graphMonth=null;graphPerson=null;focus=null;employeeCalendarMonth=null;filterDep=0;filterColl='BASIC';orderType='';orderColor=colors[0];orderQuantities={};orderContext='';priceSearch='';priceDep='all';priceCollection='all';priceTab='regular';init();oldRender();let p=document.querySelector('.main .section p.muted');if(p)p.textContent='Plan placówki · kliknij niebieską postać, aby otworzyć kartotekę.';updateClock()};
-menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.18 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.18 · wersja alfa · trzy niezależne zapisy lokalne'};
+renderGame=function(){date=null;graphMonth=null;graphPerson=null;focus=null;employeeCalendarMonth=null;filterDep=0;filterColl='BASIC';orderType='';orderColor=colors[0];orderQuantities={};orderContext='';priceSearch='';priceDep='all';priceCollection='all';priceTab='regular';init();oldRender();updateNotificationBadges();let p=document.querySelector('.main .section p.muted');if(p)p.textContent='Plan placówki · kliknij niebieską postać, aby otworzyć kartotekę.';updateClock()};
+menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.19 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.19 · wersja alfa · trzy niezależne zapisy lokalne'};
 function drawPeople(){let svg=document.querySelector('.main svg.plan');if(!svg||!game)return;let g=svg.querySelector('#rmsAgents');if(!g){g=document.createElementNS('http://www.w3.org/2000/svg','g');g.id='rmsAgents';svg.append(g)}let rs=rects(game),loc=z=>rs.find(r=>r.key===({'Strefa Kas':'z1','Strefa Przymierzalni':'z2','Strefa Damska':'d0','Strefa Męska':'d1','Strefa Dziecięca':'d2','Magazyn':'z3','Przerwa':'z4'}[z]||'d0'));let people=(U().pendingDayEnd?[]:present()).map((p,i)=>{let r=loc(assignment(p)?.zone),x=r.x+r.w*(.2+((i*37+minutes(game.now))%60)/100),y=r.y+r.h*(.3+((i*23+minutes(game.now))%55)/100);return `<circle class="agent" data-person="${p.id}" cx="${x}" cy="${y}" r="6" fill="#3269b0" stroke="white" stroke-width="1.5"><title>${esc(p.name)} · ${esc(R[p.role])} · ${esc(assignment(p)?.zone||'Bez przydziału')}</title></circle>`});for(let i=0;i<Math.min(150,U().customers);i++){let r=rs.find(x=>x.key==='d'+(i%5)),x=r.x+r.w*(.1+((i*31+minutes(game.now))%80)/100),y=r.y+r.h*(.15+((i*17+minutes(game.now))%70)/100);people.push(`<circle cx="${x}" cy="${y}" r="3" fill="#547d67" stroke="white" stroke-width=".6"/>`)}g.innerHTML=people.join('')}
 const bt=(label,action,attrs='')=>`<button data-rms="${action}" ${attrs}>${esc(label)}</button>`,input=(key,value,type='text',extra='')=>`<input id="r-${key}" type="${type}" value="${esc(value)}" ${extra}>`,sel=(key,arr,val)=>`<select id="r-${key}">${arr.map((x,i)=>{let [v,n]=Array.isArray(x)?x:[i,x];return `<option value="${esc(v)}" ${String(v)===String(val)?'selected':''}>${esc(n)}</option>`}).join('')}</select>`,v=k=>document.getElementById('r-'+k)?.value,table=(headers,rows)=>`<div class="scroll"><table class="table"><thead><tr>${headers.map(x=>'<th>'+esc(x)+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
 let date= null,focus=null,filterDep=0,filterColl='BASIC';
@@ -449,10 +500,10 @@ function collections(){let s=U(),eligible=s.customAt===null?game.now>=addMonths(
 function financial(){let a=finance(),f=rolling();return `<h3>Ostatnie trzy miesiące</h3>${table(['Przychody netto','Koszty','Wynik','Rentowność'],[[money(f.revenue),money(f.cost),money(f.profit),f.margin===null?'—':num(f.margin)+'%']])}<h3>Łączne rozliczenie</h3>${table(['Pozycja','Kwota'],[['Przychody netto',money(a.revenue)],['Koszt sprzedanego towaru',money(a.cogs)],['Wynagrodzenia i składki (szacunek)',money(a.payroll)],['Czynsz, media i logistyka',money(a.overhead)],['Straty',money(a.loss)],['Wynik',money(a.profit)],['Koszty uruchomienia (oddzielnie)',money(U().openingCosts)]])}<p>Budżet godzinowy: ${num(U().hoursUsed[monthKey(game.now)]||0)} / ${budget(game.now)} h. Próg zamknięcia: −50% po trzech miesiącach. Centrala finansuje wydatki.</p>`}
 function body(p){let s=U();if(p==='Pracownicy'||p==='Umowy i wynagrodzenia')return (p==='Umowy i wynagrodzenia'?hrPanel():'')+staffTable();if(p==='Rekrutacja')return `<h3>Ogłoszenie</h3>${sel('role',R,3)} ${bt('Opublikuj','vacancy')}<p>Limity: KZ ${roleLimit(1)}, S+ ${roleLimit(2)}, KS 1.</p>${table(['Stanowisko','Status','Działania'],s.vacancies.map(x=>[R[x.role],x.open?'Aktywne':'Zamknięte',x.open?bt('Zamknij','closevac',`data-id="${x.id}"`):'']))}<h3>Aplikacje</h3>${table(['Kandydat','Stanowisko','Status','Działania'],s.candidates.map(p=>[esc(p.name)+' · '+age(p)+' lat · '+esc(p.country),R[p.role],esc(p.stage)+'<br><small>'+esc(preferenceLabel(p.contractPreference,p.role))+'</small>',p.stage==='Aplikacja'?bt('Rozmowa','interview',`data-id="${p.id}"`):p.stage==='Rozmowa'?bt('Oferta','offer',`data-id="${p.id}"`):'']))}`;
  if(p==='Grafik')return graphPanel();if(p==='Organizacja Dnia')return organizePanel();if(p==='Towar i magazyn')return stockPanel(false);if(p==='Produkty i ceny')return pricesAndPromotions();if(p==='Zamówienia i dostawy')return orderPanel();if(p==='Kolekcje')return collections();if(p==='Finanse'||p==='Statystyki')return financial();if(p==='Klienci')return table(['Wskaźnik','Wartość'],[['Obecni klienci',s.customers],['Kolejka',s.queue],['Odwiedziny',s.visits],['Transakcje',s.transactions],['Konwersja',num(s.visits?s.transactions/s.visits*100:0)+'%'],['Zadowolenie',num(s.satisfaction)+'%'],['Lojalność',num(s.loyalty)+'%'],['Reputacja',num(s.reputation)+'%']]);if(p==='Centrala')return `<p>Budżet miesiąca: ${budget(game.now)} h.</p><div class="section"><h3>Limity stanowisk funkcyjnych</h3><p class="muted">Limity centrali dla powierzchni użytkowej ${num(game.area)} m².</p>${table(['Stanowisko','Zatrudniono','Maksymalnie','Wolne miejsca'],[0,1,2].map(r=>{let used=active().filter(p=>p.role===r).length,limit=roleLimit(r);return [R[r],used,limit,Math.max(0,limit-used)]}))}<p class="muted">Sprzedawcy i Wsparcie Sklepu nie mają limitu liczby osób; obowiązuje miesięczny budżet godzinowy.</p></div>${bt('Wnioskuj o audyt','audit')}<h3>Raporty</h3>${s.reports.map(x=>'<p>'+esc(x)+'</p>').join('')}<h3>Komunikaty</h3>${game.messages.slice(-20).reverse().map(x=>`<p><small>${isoDay(x.time)}</small> ${esc(x.text)}</p>`).join('')}`;
- if(p==='Wiadomości')return game.messages.slice().reverse().map(x=>`<div class="section"><small>${dateLabel(x.time)} · ${timeLabel(x.time)}</small><p>${esc(x.text)}</p></div>`).join('');
+ if(p==='Wiadomości')return notificationHistory('Wiadomości');
  return null}
 function modal(title,html){let el=document.getElementById('overlay');el.classList.remove('hidden');el.innerHTML=`<section class="modal"><div class="modalhead"><h2>${esc(title)}</h2><button data-act="close">✕ Zamknij</button></div>${html}</section>`}
-openPanel=function(p){if(!game)return;init();if(U().pendingDayEnd){showDaySummary();return;}if(p==='Pulpit'){oldPanel(p);return}if(p==='Ustawienia sklepu'){oldPanel(p);let modal=document.querySelector('#overlay .modal');if(modal){modal.insertAdjacentHTML('beforeend',`<div class="section"><h3>Reorganizacja działów</h3>${U().reorg?'<p>Pozostało '+num(Math.max(0,U().reorg.remaining))+' roboczogodzin. Przydziel zadanie Reorganizacja.</p>':deps.map((x,i)=>`<p>${esc(x[0])} ${input('layout'+i,game.d[i],'number','min="0.01" max="100" step="any"')} %</p>`).join('')+bt('Zaplanuj reorganizację','reorg')}<p class="muted">Zmiana wymaga pracy personelu i może zniechęcić klientów.</p></div>`)}return}let b=body(p);if(b===null){oldPanel(p);return}panel=p;document.querySelectorAll('[data-panel]').forEach(x=>x.classList.toggle('active',x.dataset.panel===p));modal(p,b);if(p==='Grafik'||p==='Zamówienia i dostawy'||p==='Produkty i ceny'||p==='Organizacja Dnia'){let m=document.querySelector('#overlay .modal');if(m)m.style.maxWidth='1350px'}};
+openPanel=function(p){if(!game)return;init();if(U().pendingDayEnd){showDaySummary();return;}if(p==='Pulpit'){oldPanel(p);updateNotificationBadges();return}if(p==='Ustawienia sklepu'){oldPanel(p);let modal=document.querySelector('#overlay .modal');if(modal){modal.insertAdjacentHTML('beforeend',notificationHistory(p));modal.insertAdjacentHTML('beforeend',`<div class="section"><h3>Reorganizacja działów</h3>${U().reorg?'<p>Pozostało '+num(Math.max(0,U().reorg.remaining))+' roboczogodzin. Przydziel zadanie Reorganizacja.</p>':deps.map((x,i)=>`<p>${esc(x[0])} ${input('layout'+i,game.d[i],'number','min="0.01" max="100" step="any"')} %</p>`).join('')+bt('Zaplanuj reorganizację','reorg')}<p class="muted">Zmiana wymaga pracy personelu i może zniechęcić klientów.</p></div>`)}markNotificationsRead(p);return}let b=body(p);if(b===null){oldPanel(p);let el=document.querySelector('#overlay .modal');if(el)el.insertAdjacentHTML('beforeend',notificationHistory(p));markNotificationsRead(p);return}panel=p;document.querySelectorAll('[data-panel]').forEach(x=>x.classList.toggle('active',x.dataset.panel===p));modal(p,p==='Wiadomości'?b:notificationHistory(p)+b);markNotificationsRead(p);if(p==='Grafik'||p==='Zamówienia i dostawy'||p==='Produkty i ceny'||p==='Organizacja Dnia'){let m=document.querySelector('#overlay .modal');if(m)m.style.maxWidth='1350px'}};
 app.addEventListener('input',e=>{if(!game)return;let t=e.target;if(t.id==='r-contract-kind'||t.id==='r-contract-months'){updateContractFields();return}if(panel==='Produkty i ceny'&&t.id==='r-price-search'){priceSearch=t.value;priceFilter();return}if(panel!=='Zamówienia i dostawy')return;if(t.dataset.orderQty!==undefined){let o=currentOrder(),sz=t.dataset.orderQty;if(o.ss.includes(sz)){orderQuantities[sz]=clamp(Math.floor(Number(t.value)||0),0,10000);orderTotals()}}});
 app.addEventListener('change',e=>{if(!game||panel!=='Produkty i ceny'||priceTab!=='promo')return;let el=e.target;if(el.id==='r-promo-all'){let box=document.getElementById('r-promo-scope');if(box)box.style.display=el.checked?'none':''}if(el.dataset.promoGroup!==undefined){let chosen=promotionGroups[Number(el.dataset.promoGroup)]?.[1]||[];for(let x of document.querySelectorAll('[name=r-promo-type]'))if(chosen.includes(x.value))x.checked=el.checked;for(let x of document.querySelectorAll('[data-promo-group]')){let names=promotionGroups[Number(x.dataset.promoGroup)]?.[1]||[];x.checked=names.every(n=>[...document.querySelectorAll('[name=r-promo-type]')].some(y=>y.value===n&&y.checked))}}});
 app.addEventListener('change',e=>{if(!game)return;let t=e.target;if(panel==='Produkty i ceny'&&(t.id==='r-price-dep'||t.id==='r-price-collection')){if(t.id==='r-price-dep')priceDep=t.value;else priceCollection=t.value;priceFilter();return}if(panel==='Kolekcje'&&t.id==='r-dep'){let allowed=new Set(modelsFor(Number(t.value)));for(let row of document.querySelectorAll('[data-custom-model]')){let show=allowed.has(types[Number(row.dataset.customModel)]),check=row.querySelector('[name=r-model]');row.style.display=show?'block':'none';if(check){check.disabled=!show;if(!show)check.checked=false}}return}if(panel==='Zamówienia i dostawy'){if(t.id==='r-coll'){filterColl=t.value;orderType='';openPanel(panel);return}if(t.id==='r-dep'){filterDep=Number(t.value);openPanel(panel);return}if(t.id==='r-type'){orderType=t.value;openPanel(panel);return}if(t.id==='r-color'){orderColor=t.value;openPanel(panel);return}if(t.dataset.orderQty!==undefined){quantitySet(t.dataset.orderQty,t.value);return}if(t.dataset.delivery!==undefined){openPanel(panel);return}}if(t.dataset.price!==undefined){let p=U().stock[t.dataset.price],n=Number(t.value);if(p&&setModelPrice(priceKey(p),n))save();else if(p)t.value=p.price}if(t.dataset.lead!==undefined){let d=date||isoDay(game.now),ls=U().leaders[d]??=[[],[]],a=ls[+t.dataset.lead];if(t.checked&&!a.includes(t.dataset.id))a.push(t.dataset.id);if(!t.checked)ls[+t.dataset.lead]=a.filter(x=>x!==t.dataset.id);save()}});
