@@ -327,12 +327,24 @@ function effectivePublicationDeadline(k){return Math.max(publicationDeadline(k),
 function publicationDelay(k,t=game.now){let r=U().schedulePublications[k];return Math.max(0,Math.floor((dayStart(r?.publishedAt??t)-effectivePublicationDeadline(k))/DAY))}
 function staffAttendanceRisk(p){return Math.min(.12,Math.max(0,80-(p.staffLoyalty??80))*.003)}
 function scheduleAuditPenalty(t){let n=0;for(let [k,v] of Object.entries(U().schedulePenaltyDays)){let d=Date.parse(k);if(d<=dayStart(t)&&d>dayStart(t)-90*DAY)n+=v}return Math.min(25,n*1.5)}
+function scheduleReminderDate(k){
+ let s=U(),deadline=effectivePublicationDeadline(k);
+ // Last scheduled day with available staff, not simply the previous weekday.
+ let dates=Object.keys(s.shifts).filter(d=>{let t=Date.parse(d);return Number.isFinite(t)&&t>=s.schedulePolicySince&&t<=deadline}).sort().reverse();
+ for(let d of dates){let t=Date.parse(d);if(staffedShifts(t).length)return t}
+ return deadline;
+}
 function schedulePublicationDaily(t,remindersOnly=false){
  let s=U(),day=dayStart(t),next=monthKey(nextMonth(day)),current=monthKey(day),stop=false;
  for(let k of [current,next]){
   if(!publicationRequired(k))continue;let deadline=effectivePublicationDeadline(k),r=publicationRecord(k);
   if(r.publishedAt!==null)continue;
-  if(day>=deadline&&!r.reminded){r.reminded=true;note('Grafik: termin publikacji grafiku na '+k+' upływa '+isoDay(deadline)+'. Ułóż i opublikuj grafik dla całego zespołu.','Grafik');if(day===deadline)stop=true}
+  if(!r.reminded&&day>=scheduleReminderDate(k)){
+   r.reminded=true;r.reminderAt=day;
+   let early=day<deadline;
+   note('Grafik: termin publikacji grafiku na '+k+' upływa '+isoDay(deadline)+'. Ułóż i opublikuj grafik dla całego zespołu.'+(early?' Przypomnienie wcześniej – ostatni zaplanowany dzień pracy przed terminem.':''),'Grafik');
+   if(day<=deadline&&staffedShifts(day).length)stop=true
+  }
   if(remindersOnly||day<=deadline||r.lastLateDay===isoDay(day))continue;
   r.lastLateDay=isoDay(day);r.lateDays++;s.employerReputation=clamp(s.employerReputation-.6,0,100);s.schedulePenaltyDays[isoDay(day)]=(s.schedulePenaltyDays[isoDay(day)]||0)+1;
   let monthStart=Date.parse(k+'-01'),monthEnd=nextMonth(monthStart);
@@ -344,7 +356,7 @@ function schedulePublicationDaily(t,remindersOnly=false){
 function schedulePublicationPanel(k){
  let s=U(),r=s.schedulePublications[k],required=publicationRequired(k),deadline=effectivePublicationDeadline(k),today=dayStart(game.now),start=Date.parse(k+'-01'),end=nextMonth(start),past=end<=today,late=required?publicationDelay(k):0,shownDeadline=publicationDeadline(k),status=r?.publishedAt!=null?'Opublikowany':!required?'Okres początkowy – bez obowiązku':past?'Nieopublikowany – miesiąc zakończony':today>deadline?'Po terminie':'Roboczy – nieopublikowany',canPublish=required&&!past&&r?.publishedAt==null;
  let validation=!past?scheduleValidation(k):null;let noStaff=0,daysOpen=0;for(let d=start;d<end;d+=DAY){if(closedReason(d))continue;daysOpen++;if(!Object.values(s.shifts[isoDay(d)]||{}).length)noStaff++}
- return '<div class="section"><h3>Publikacja grafiku · '+esc(k)+'</h3><div class="metrics" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:10px 0"><div class="metric"><small>Status</small><strong style="font-size:15px">'+esc(status)+'</strong></div><div class="metric"><small>Termin publikacji</small><strong style="font-size:16px">'+(required?isoDay(deadline):'—')+'</strong></div><div class="metric"><small>Dni zwłoki</small><strong>'+late+'</strong></div></div>'+(required&&deadline!==shownDeadline?'<p class="muted">Wyjątek początkowy: termin przesunięty na dzień uruchomienia mechaniki.</p>':'')+(r?.publishedAt!=null?'<p>Opublikowano: '+esc(dateLabel(r.publishedAt))+' · '+esc(timeLabel(r.publishedAt))+(late?' · '+late+' dni po terminie':' · w terminie')+'. Zmiany po publikacji są komunikowane automatycznie.</p>':'')+(canPublish?'<p class="muted">Przed publikacją sprawdź wymiar godzin, obsadę i preferencje. Dni otwarcia bez zmian: '+noStaff+'/'+daysOpen+'.</p>'+(validation.errors.length?'<button disabled>Opublikuj grafik</button>':bt('Opublikuj grafik','graph-publish','data-month="'+esc(k)+'"'))+scheduleValidationHTML(k,validation):validation?scheduleValidationHTML(k,validation):'')+'<p class="muted">Termin: 7 dni przed początkiem miesiąca. Każdy dzień zwłoki: −1,5 pkt lojalności i −0,75 pkt zadowolenia pracowników; obniża również ocenę centrali.</p></div>'
+ return '<div class="section"><h3>Publikacja grafiku · '+esc(k)+'</h3><div class="metrics" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:10px 0"><div class="metric"><small>Status</small><strong style="font-size:15px">'+esc(status)+'</strong></div><div class="metric"><small>Termin publikacji</small><strong style="font-size:16px">'+(required?isoDay(deadline):'—')+'</strong></div><div class="metric"><small>Dni zwłoki</small><strong>'+late+'</strong></div></div>'+(required&&r?.publishedAt==null?'<p class="muted">Przypomnienie: '+isoDay(r?.reminderAt??scheduleReminderDate(k))+' (ostatni dzień z obsadą przed terminem lub sam termin, jeśli brak obsady).</p>':'')+(required&&deadline!==shownDeadline?'<p class="muted">Wyjątek początkowy: termin przesunięty na dzień uruchomienia mechaniki.</p>':'')+(r?.publishedAt!=null?'<p>Opublikowano: '+esc(dateLabel(r.publishedAt))+' · '+esc(timeLabel(r.publishedAt))+(late?' · '+late+' dni po terminie':' · w terminie')+'. Zmiany po publikacji są komunikowane automatycznie.</p>':'')+(canPublish?'<p class="muted">Przed publikacją sprawdź wymiar godzin, obsadę i preferencje. Dni otwarcia bez zmian: '+noStaff+'/'+daysOpen+'.</p>'+(validation.errors.length?'<button disabled>Opublikuj grafik</button>':bt('Opublikuj grafik','graph-publish','data-month="'+esc(k)+'"'))+scheduleValidationHTML(k,validation):validation?scheduleValidationHTML(k,validation):'')+'<p class="muted">Termin: 7 dni przed początkiem miesiąca. Każdy dzień zwłoki: −1,5 pkt lojalności i −0,75 pkt zadowolenia pracowników; obniża również ocenę centrali.</p></div>'
 }
 function publishSchedule(k,t=game.now){
  if(!/^\d{4}-\d{2}$/.test(k||'')||!Number.isFinite(Date.parse(k+'-01'))||!publicationRequired(k)||nextMonth(Date.parse(k+'-01'))<=dayStart(t))return false;
@@ -383,7 +395,7 @@ function blocks(p,t=game.now){return U().plans[isoDay(t)]?.[p.id]||[]}
 function assignment(p,t=game.now){let m=minutes(t),b=blocks(p,t);return b.find(x=>x.zone==='Przerwa'&&m>=x.a&&m<x.b)||b.find(x=>x.zone!=='Przerwa'&&m>=x.a&&m<x.b)}
 function isOpen(t){let h=game.hours[weekDay(t)],m=minutes(t);return !U().closed&&t>=game.opening&&!closedReason(t)&&m>=dayBounds(t).from&&m<dayBounds(t).to}
 function daily(t){
- let s=U(),k=isoDay(t),l=ledger(t),d=new Date(t);processContracts(t);ensureMonth(t);promoDaily(t);let hrStop=hrDaily(t);let graphStop=schedulePublicationDaily(t);employerDaily(t);if(hrStop||graphStop)s.hrStop=true;let days=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();
+ let s=U(),k=isoDay(t),l=ledger(t),d=new Date(t);processContracts(t);ensureMonth(t);promoDaily(t);let hrStop=hrDaily(t);let graphStop=schedulePublicationDaily(t);employerDaily(t);if(hrStop)s.hrStop=true;if(graphStop)s.graphReminderStop=true;let days=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();
  let payroll=active().filter(p=>p.role!==4).reduce((a,p)=>a+Math.max(p.salary,minimum(t))*p.fraction*1.205/days,0);
  l.payroll+=payroll;l.overhead+=game.area*({ 'Galeria handlowa':85,'Park handlowy':55,'Samodzielny lokal':42}[game.location]||55)/days;
  for(let p of active()){if(p.student&&age(p)>=26)p.student=false;if(Math.random()<.002&&changeSurname(p)){note('Kadry: zmiana nazwiska – '+p.name)}if(Math.random()<.008){let request=pick(['poranki','popołudnia','mniej sobót','stabilny grafik']);s.needs[p.id]=request;p.mood=clamp(p.mood-6,0,100);note(p.name+': Prośba dotycząca grafiku – '+request+'.')}let sh=todayShift(p,t);if(sh&&s.needs[p.id]){let need=s.needs[p.id],ok=need==='poranki'?sh.a<840:need==='popołudnia'?sh.a>=720:need==='mniej sobót'?weekDay(t)!==5:true;p.mood=clamp(p.mood+(ok?.5:-1.5),0,100)}randomAbsence(p,t);if(Math.random()<.001+(100-p.mood)*.00007+Math.max(0,80-(p.staffLoyalty??80))*.00004){p.left=true;note(p.name+' kończy współpracę.')}} 
@@ -458,12 +470,13 @@ function advanceWorkday(from){
   daily(t);
   if(previous<game.opening&&t>=game.opening)note('Nadszedł oficjalny termin otwarcia placówki.','Centrala');
   shiftList=staffedShifts(t);
+  if(!shiftList.length)s.graphReminderStop=false;
   if(s.closed||s.hrStop||shiftList.length||!nextStaffedDay(t)||steps>=366)break;
   skipped++;
  }while(true);
  let hh=game.hours[weekDay(t)],start=shiftList.length?Math.min(...shiftList.map(x=>x.a)):parseTime(hh.start),morning=clamp((Number.isFinite(start)?start:390)-180,0,1439);
  game.now=t+morning*60000;s.last=Math.floor(game.now/Q)*Q;
- game.paused=!!s.closed||!!s.hrStop||!shiftList.length;s.hrStop=false;clockAnchor=performance.now();carry=0;date=null;
+ game.paused=!!s.closed||!!s.hrStop||!!(s.graphReminderStop&&shiftList.length)||!shiftList.length;s.hrStop=false;s.graphReminderStop=false;clockAnchor=performance.now();carry=0;date=null;
  if(skipped)note('Pominięto '+skipped+' dni bez obsady. Data: '+dateLabel(t));
  if(!shiftList.length&&!s.closed)note('Brak zaplanowanej obsady. Czas zatrzymano – ułóż grafik lub wznów dzień, aby zarządzać sklepem.');
  renderGame();save();
@@ -475,6 +488,7 @@ function finishDay(){
 
 updateClock=function(){
  if(!game)return;init();let s=U();
+ if(!s.pendingDayEnd&&!s.closed&&schedulePublicationDaily(game.now,true)){game.paused=true;carry=0;save()}
  // A previously loaded or newly created day without shifts may also be skipped
  // on resume, but never skip a day which already has recorded work or customers.
  let current=Date.parse(s.activeDay),l=s.ledger[s.activeDay]||{};
@@ -491,8 +505,8 @@ updateClock=function(){
  let pause=document.getElementById('pause');if(pause){pause.disabled=!!s.pendingDayEnd||s.closed;if(s.pendingDayEnd)pause.textContent='Koniec dnia'}
  drawPeople();updateNotificationBadges();if(s.pendingDayEnd)showDaySummary();
 };
-renderGame=function(){date=null;graphMonth=null;graphPerson=null;focus=null;employeeCalendarMonth=null;filterDep=0;filterColl='BASIC';orderType='';orderColor=colors[0];orderQuantities={};orderContext='';priceSearch='';priceDep='all';priceCollection='all';priceTab='regular';init();oldRender();schedulePublicationDaily(game.now,true);updateNotificationBadges();let p=document.querySelector('.main .section p.muted');if(p)p.textContent='Plan placówki · kliknij niebieską postać, aby otworzyć kartotekę.';updateClock()};
-menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.21 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.21 · wersja alfa · trzy niezależne zapisy lokalne'};
+renderGame=function(){date=null;graphMonth=null;graphPerson=null;focus=null;employeeCalendarMonth=null;filterDep=0;filterColl='BASIC';orderType='';orderColor=colors[0];orderQuantities={};orderContext='';priceSearch='';priceDep='all';priceCollection='all';priceTab='regular';init();oldRender();updateNotificationBadges();let p=document.querySelector('.main .section p.muted');if(p)p.textContent='Plan placówki · kliknij niebieską postać, aby otworzyć kartotekę.';updateClock()};
+menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.22 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.22 · wersja alfa · trzy niezależne zapisy lokalne'};
 function drawPeople(){let svg=document.querySelector('.main svg.plan');if(!svg||!game)return;let g=svg.querySelector('#rmsAgents');if(!g){g=document.createElementNS('http://www.w3.org/2000/svg','g');g.id='rmsAgents';svg.append(g)}let rs=rects(game),loc=z=>rs.find(r=>r.key===({'Strefa Kas':'z1','Strefa Przymierzalni':'z2','Strefa Damska':'d0','Strefa Męska':'d1','Strefa Dziecięca':'d2','Magazyn':'z3','Przerwa':'z4'}[z]||'d0'));let people=(U().pendingDayEnd?[]:present()).map((p,i)=>{let r=loc(assignment(p)?.zone),x=r.x+r.w*(.2+((i*37+minutes(game.now))%60)/100),y=r.y+r.h*(.3+((i*23+minutes(game.now))%55)/100);return `<circle class="agent" data-person="${p.id}" cx="${x}" cy="${y}" r="6" fill="#3269b0" stroke="white" stroke-width="1.5"><title>${esc(p.name)} · ${esc(R[p.role])} · ${esc(assignment(p)?.zone||'Bez przydziału')}</title></circle>`});for(let i=0;i<Math.min(150,U().customers);i++){let r=rs.find(x=>x.key==='d'+(i%5)),x=r.x+r.w*(.1+((i*31+minutes(game.now))%80)/100),y=r.y+r.h*(.15+((i*17+minutes(game.now))%70)/100);people.push(`<circle cx="${x}" cy="${y}" r="3" fill="#547d67" stroke="white" stroke-width=".6"/>`)}g.innerHTML=people.join('')}
 const bt=(label,action,attrs='')=>`<button data-rms="${action}" ${attrs}>${esc(label)}</button>`,input=(key,value,type='text',extra='')=>`<input id="r-${key}" type="${type}" value="${esc(value)}" ${extra}>`,sel=(key,arr,val)=>`<select id="r-${key}">${arr.map((x,i)=>{let [v,n]=Array.isArray(x)?x:[i,x];return `<option value="${esc(v)}" ${String(v)===String(val)?'selected':''}>${esc(n)}</option>`}).join('')}</select>`,v=k=>document.getElementById('r-'+k)?.value,table=(headers,rows)=>`<div class="scroll"><table class="table"><thead><tr>${headers.map(x=>'<th>'+esc(x)+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
 let date= null,focus=null,filterDep=0,filterColl='BASIC';
