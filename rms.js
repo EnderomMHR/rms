@@ -752,10 +752,26 @@ function geometryFor(g){let l=layoutConfig(g),key=JSON.stringify([g.area,g.z,g.d
      }
     }
    }
+   for(let rotated of [false,true])for(let aisle of [17,20,23]){
+    let width=(rotated?r.h:r.w)-2*margin,height=(rotated?r.w:r.h)-2*margin,cols=Math.floor((width+aisle)/(28+aisle)),rows=Math.floor((height+aisle)/(13+aisle)),totalCells=cols*rows;
+    if(cols<1||rows<1||totalCells<2)continue;
+    for(let ng=1;ng<totalCells;ng++)for(let na of new Set([Math.min(totalCells-ng,Math.max(1,Math.round(ng*364*.25/180))),totalCells-ng])){
+     if(na<1)continue;
+     for(let ns of new Set([Math.max(1,Math.floor((ng*364+na*180)/3/sa)),Math.max(1,Math.ceil((ng*364+na*180)/3/sa))])){
+      if(ns>shelves.length)continue;
+      let area=ng*364+na*180+ns*sa,err=Math.max(Math.abs(ng*364/area-.6),Math.abs(na*180/area-.15),Math.abs(ns*sa/area-.25)),count=ng+na+ns,score=(err<=.035?1e6:0)+count*100+area*.01-(err<=.035?err:err*5000);
+      if(!best||score>best.score)best={mixed:true,rotated,aisle,width,height,cols,rows,ng,na,ns,score,err}
+     }
+    }
+   }
    // Very small departments may not fit all three types: use the space that is accessible.
    if(!best){let width=r.w-2*margin,height=r.h-2*margin,gc=Math.max(0,Math.floor((width+17)/45)),rows=Math.max(0,Math.floor((height+17)/30)),ng=gc*rows;best={rotated:false,aisle:17,width,height,gw:28,gh:13,aw:15,ah:12,gc,ac:0,gr:rows,ar:0,ng,na:0,ns:Math.min(shelves.length,Math.max(1,Math.round(ng*28*13/3/sa)))}}
    for(let f of shelves.slice(0,best.ns)){add(r,f.x,f.y,f.w,f.h,'shoe','#b9ac92',20);if(f.edge==='top'||f.edge==='bottom'){let y=f.edge==='top'?f.y:f.y+f.h;line(f.x,y,f.x+f.w,y)}else{let x=f.edge==='left'?f.x:f.x+f.w;line(x,f.y,x,f.y+f.h)}}
-   for(let [kind,n,cols,rows,w,h,offset] of [['garment',best.ng,best.gc,best.gr,best.gw,best.gh,0],['accessory',best.na,best.ac,best.ar,best.aw,best.ah,best.gr*(best.gh+best.aisle)]]){
+   if(best.mixed){
+    for(let k=0;k<best.ng+best.na;k++){let kind=k<best.ng?'garment':'accessory',w=kind==='garment'?28:15,h=kind==='garment'?13:12,col=k%best.cols,row=Math.floor(k/best.cols),u=margin+(best.width-(best.cols*28+(best.cols-1)*best.aisle))/2+col*(28+best.aisle)+(28-w)/2,v=margin+row*(13+best.aisle)+(13-h)/2,x=r.x+(best.rotated?v:u),y=r.y+(best.rotated?u:v),fw=best.rotated?h:w,fh=best.rotated?w:h;
+     if(!doorHit(x,y,fw,fh))add(r,x,y,fw,fh,kind,kind==='garment'?'#f1f0eb':'#d9b8cb',kind==='garment'?60:80)
+    }
+   }else for(let [kind,n,cols,rows,w,h,offset] of [['garment',best.ng,best.gc,best.gr,best.gw,best.gh,0],['accessory',best.na,best.ac,best.ar,best.aw,best.ah,best.gr*(best.gh+best.aisle)]]){
     if(!cols)continue;for(let k=0;k<n;k++){let col=k%cols,row=Math.floor(k/cols),u=margin+(best.width-(cols*w+(cols-1)*best.aisle))/2+col*(w+best.aisle),v=margin+offset+row*(best.gh+best.aisle),x=r.x+(best.rotated?v:u),y=r.y+(best.rotated?u:v),fw=best.rotated?h:w,fh=best.rotated?w:h;
      if(!doorHit(x,y,fw,fh))add(r,x,y,fw,fh,kind,kind==='garment'?'#f1f0eb':'#d9b8cb',kind==='garment'?60:80)
     }
