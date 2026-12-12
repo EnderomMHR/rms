@@ -815,8 +815,8 @@ function buildNav(g){let geo=geometryFor(g);if(geo.nav)return geo.nav;let n=GC*G
  let neighbors=i=>[i%GC>0?i-1:-1,i%GC<GC-1?i+1:-1,i>=GC?i-GC:-1,i<n-GC?i+GC:-1].filter(j=>j>=0&&!blocked[j]);function portal(d){if(!d)return null;let x=d.nx?d.x+d.nx*10:Math.round(d.x/GS)*GS,y=d.ny?d.y+d.ny*10:Math.round(d.y/GS)*GS,i=Math.round(y/GS)*GC+Math.round(x/GS);return i>=0&&i<n&&!blocked[i]?{inner:point(i),outer:{x:x-d.nx*24,y:y-d.ny*24,door:d.kind}}:null}
  let main=portal(geo.main),staff=portal(geo.staff),reachable=new Uint8Array(n),queue=new Int32Array(n),tail=0;if(main){queue[tail++]=main.inner.index;reachable[main.inner.index]=1;for(let head=0;head<tail;head++)for(let j of neighbors(queue[head]))if(!reachable[j]){reachable[j]=1;queue[tail++]=j}}
  let regions={};for(let r of geo.rs)regions[r.key]=[];for(let i=0;i<n;i++)if(reachable[i]){let p=point(i),r=geo.rs.find(r=>p.x>r.x+4&&p.x<r.x+r.w-4&&p.y>r.y+4&&p.y<r.y+r.h-4);if(r)regions[r.key].push(i)}let nearest=(target,key,exclude)=>{if(!target)return null;let pool=regions[key]||[],best=null,dist=Infinity;for(let i of pool){let p=point(i);if(exclude?.(p))continue;let d=(p.x-target.x)**2+(p.y-target.y)**2;if(d<dist){best=p;dist=d}}return best};let inRect=(p,r)=>p.x>r.x+5&&p.x<r.x+r.w-5&&p.y>r.y+5&&p.y<r.y+r.h-5;let stations=geo.stations.map(x=>({...x,worker:nearest(x.worker,'z1',p=>p.y>=x.fixture.y),customer:nearest(x.customer,'z1',p=>p.y<=x.fixture.y+x.fixture.h)})),cabins=geo.cabins.map(x=>({...x,inside:nearest(x.inside,'z2',p=>!inRect(p,x.fixture)),outside:nearest(x.outside,'z2',p=>geo.cabins.some(c=>inRect(p,c.fixture)))})),toilet=geo.toilet?{...geo.toilet,inside:nearest(geo.toilet.inside,'z4',p=>!inRect(p,geo.toilet.bounds)),outside:nearest(geo.toilet.outside,'z4',p=>inRect(p,geo.toilet.bounds))}:null;let drop=nearest(geo.drop,'z2',p=>geo.cabins.some(c=>inRect(p,c.fixture)));geo.nav={geo,blocked,reachable,regions,point,neighbors,main,staff,n,stations,cabins,toilet,drop,nearest,inRect};return geo.nav}
-function routeGrid(nav,a,b){if(a===b)return [];if(!nav.reachable[a]||!nav.reachable[b])return null;let prev=new Int32Array(nav.n);prev.fill(-1);let q=new Int32Array(nav.n),head=0,tail=0;q[tail++]=a;prev[a]=a;while(head<tail&&prev[b]===-1){let i=q[head++];for(let j of nav.neighbors(i))if(prev[j]===-1){prev[j]=i;q[tail++]=j}}if(prev[b]===-1)return null;let path=[];for(let i=b;i!==a;i=prev[i])path.push(nav.point(i));return path.reverse()}
-function routePoints(nav,from,to){if(from.door&&from.door===to.door)return [];let a=from.door?nav[from.door]?.inner:from,b=to.door?nav[to.door]?.inner:to;if(!a||!b)return null;let path=routeGrid(nav,a.index,b.index);if(path===null)return null;if(from.door)path.unshift(a);if(to.door)path.push(to);return path}
+function routeGrid(nav,a,b,occupied=null){if(a===b)return [];if(!nav.reachable[a]||!nav.reachable[b]||occupied?.[b])return null;let prev=new Int32Array(nav.n);prev.fill(-1);let q=new Int32Array(nav.n),head=0,tail=0;q[tail++]=a;prev[a]=a;while(head<tail&&prev[b]===-1){let i=q[head++];for(let j of nav.neighbors(i))if(prev[j]===-1&&!occupied?.[j]){prev[j]=i;q[tail++]=j}}if(prev[b]===-1)return null;let path=[];for(let i=b;i!==a;i=prev[i])path.push(nav.point(i));return path.reverse()}
+function routePoints(nav,from,to,occupied=null){if(from.door&&from.door===to.door)return [];let a=from.door?nav[from.door]?.inner:from,b=to.door?nav[to.door]?.inner:to;if(!a||!b)return null;let path=routeGrid(nav,a.index,b.index,occupied);if(path===null)return null;if(from.door)path.unshift(a);if(to.door)path.push(to);return path}
 function layoutProblems(g){let n=buildNav(g),out=[];if(!n.main)out.push('Brak dostępnego wejścia klientów.');if(!n.staff||!n.reachable[n.staff.inner.index])out.push('Brak dostępnego wejścia pracowniczego.');for(let r of n.geo.rs)if(!n.regions[r.key]?.length)out.push('Brak przejścia: '+r.label+'.');if(n.geo.fixtures.filter(f=>f.kind==='cash').length!==Math.min(100,g.cash))out.push('Za mało miejsca na kasy z przejściami.');if(n.geo.fixtures.filter(f=>f.kind==='fitting').length!==Math.min(100,g.fit))out.push('Za mało miejsca na przymierzalnie z przejściami.');if(n.stations.some(x=>!x.worker||!x.customer||x.worker.index===x.customer.index))out.push('Brak dostępu do stanowiska kasowego.');if(n.cabins.some(x=>!x.inside||!x.outside))out.push('Brak wejścia do kabiny.');if(!n.drop)out.push('Brak miejsca na blat przymierzalni.');if(!n.toilet?.inside||!n.toilet?.outside)out.push('Brak dostępnej toalety.');return out}
 function salesCapacity(g=game){return sum(geometryFor(g).cap)}
 function floorCapacityFor(dep,g=game){return geometryFor(g).cap[dep]||0}
@@ -915,24 +915,104 @@ updateClock=function(){
  drawPeople();let live=document.getElementById('rms-support-live');if(live&&!live.querySelector('details[open]'))live.innerHTML=supportStatusHTML();updateNotificationBadges();if(s.pendingDayEnd)showDaySummary();
 };
 renderGame=function(){date=null;graphMonth=null;graphPerson=null;focus=null;employeeCalendarMonth=null;filterDep=0;filterColl='BASIC';orderType='';orderColor=colors[0];orderQuantities={};orderContext='';orderSelectedAt=null;priceSearch='';priceDep='all';priceCollection='all';priceTab='regular';init();oldRender();updateNotificationBadges();let p=document.querySelector('.main .section p.muted');if(p)p.textContent='Plan placówki · kliknij niebieską postać, aby otworzyć kartotekę.';updateClock()};
-menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.34 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.34 · wersja alfa · trzy niezależne zapisy lokalne'};
+menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.35 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.35 · wersja alfa · trzy niezależne zapisy lokalne'};
 
 
-let agentPlan=null,agentGame=null,agentNodes=new Map(),customerNodes=new Map(),visualSeed=1234567,agentNav=null,rafRunning=false,lastAgentFrame=0,customerSequence=0;
+let agentPlan=null,agentGame=null,agentNodes=new Map(),customerNodes=new Map(),agentSerial=0,motionClock=0,visualSeed=1234567,agentNav=null,rafRunning=false,lastAgentFrame=0,customerSequence=0;
 function visualRandom(){visualSeed=(Math.imul(1664525,visualSeed)+1013904223)>>>0;return visualSeed/4294967296}
 function agentRegionKeys(zone){return zone==='Salon'?['d0','d1','d2','d3','d4']:zone==='Strefa Dziecięca'?['d2','d3','d4']:[({'Strefa Kas':'z1','Strefa Przymierzalni':'z2','Strefa Damska':'d0','Strefa Męska':'d1','Magazyn':'z3','Przerwa':'z4'}[zone]||'d0')]}
-function randomAgentPoint(zone,nav){let keys=agentRegionKeys(zone).filter(k=>nav.regions[k]?.length),key=keys[Math.floor(visualRandom()*keys.length)],pool=(nav.regions[key]||[]).filter(i=>{let p=nav.point(i);return !(key==='z2'&&nav.geo.cabins.some(c=>nav.inRect(p,c.fixture)))&&!(key==='z4'&&nav.geo.toilet&&nav.inRect(p,nav.geo.toilet.bounds))});return pool?.length?{...nav.point(pool[Math.floor(visualRandom()*pool.length)]),key}:nav.main?.inner}
-function makeAgent(g,id,point,employee){let ns='http://www.w3.org/2000/svg',el=document.createElementNS(ns,'circle'),title=document.createElementNS(ns,'title');el.setAttribute('r',employee?'5':'3');el.setAttribute('fill',employee?'#3269b0':'#547d67');el.setAttribute('stroke','white');el.setAttribute('stroke-width',employee?'1.3':'.7');el.setAttribute('cx',String(point.x));el.setAttribute('cy',String(point.y));el.style.transition='none';if(employee){el.setAttribute('class','agent');el.setAttribute('data-person',id)}else el.setAttribute('pointer-events','none');el.append(title);g.append(el);return {el,title,pos:{...point},path:[],zone:null,next:0,trip:false,exiting:false}}
-function setAgentTarget(a,target,nav){if(!target)return false;let anchor=a.path[0]||a.pos,path=routePoints(nav,anchor,target);if(path===null)return false;a.path=(a.path.length?[anchor]:[]).concat(path);return true}
-function stepAgent(a,dist){while(a.path.length&&dist>0){let to=a.path[0],dx=to.x-a.pos.x,dy=to.y-a.pos.y,n=Math.hypot(dx,dy);if(n<=dist+1e-8){a.pos={...to};a.path.shift();dist-=n}else{a.pos={x:a.pos.x+dx/n*dist,y:a.pos.y+dy/n*dist};dist=0}}a.el.setAttribute('cx',String(a.pos.x));a.el.setAttribute('cy',String(a.pos.y))}
-function agentFrame(now){if(!game||!agentPlan||agentGame!==game||agentPlan!==document.querySelector('.main svg.plan')){rafRunning=false;lastAgentFrame=0;return}let dt=lastAgentFrame?Math.min(.1,(now-lastAgentFrame)/1000):0;lastAgentFrame=now;if(!game.paused&&!U().pendingDayEnd&&!document.hidden){for(let a of agentNodes.values())stepAgent(a,dt*180);for(let a of customerNodes.values())stepAgent(a,dt*85)}if(typeof requestAnimationFrame==='function')requestAnimationFrame(agentFrame);else rafRunning=false}
+
+function allAgents(){return [...agentNodes.values(),...customerNodes.values()]}
+function bodyRadius(a){return a.radius||3.4}
+function personGap(a,b){return bodyRadius(a)+bodyRadius(b)+.35}
+function freePersonPoint(p,radius,except=null,reserve=false,people=allAgents()){
+ if(!p)return false;return people.every(b=>b===except||Math.hypot(p.x-b.pos.x,p.y-b.pos.y)>=radius+bodyRadius(b)+.35&&(!reserve||!b.goal||Math.hypot(p.x-b.goal.x,p.y-b.goal.y)>=radius+bodyRadius(b)+.35))
+}
+function randomAgentPoint(zone,nav,except=null,radius=except?bodyRadius(except):5.7){
+ let people=allAgents(),keys=agentRegionKeys(zone).filter(k=>nav.regions[k]?.length),offset=Math.floor(visualRandom()*keys.length);
+ for(let j=0;j<keys.length;j++){let key=keys[(j+offset)%keys.length],pool=nav.regions[key],start=Math.floor(visualRandom()*pool.length);
+  for(let n=0;n<pool.length;n++){let p=nav.point(pool[(start+n)%pool.length]);if(key==='z2'&&(nav.geo.cabins.some(c=>nav.inRect(p,c.fixture))||nav.drop&&Math.hypot(p.x-nav.drop.x,p.y-nav.drop.y)<14)||key==='z4'&&nav.geo.toilet&&(nav.inRect(p,nav.geo.toilet.bounds)||Math.hypot(p.x-nav.toilet.outside.x,p.y-nav.toilet.outside.y)<13)||key==='z1'&&nav.stations.some(c=>[c.worker,c.customer].some(q=>q&&Math.hypot(p.x-q.x,p.y-q.y)<13)))continue;if(freePersonPoint(p,radius,except,true,people))return {...p,key}}
+ }return null
+}
+function makeAgent(g,id,point,employee){
+ let radius=employee?5.7:3.4;if(!freePersonPoint(point,radius))return null;
+ let ns='http://www.w3.org/2000/svg',el=document.createElementNS(ns,'circle'),title=document.createElementNS(ns,'title');el.setAttribute('r',employee?'5':'3');el.setAttribute('fill',employee?'#3269b0':'#547d67');el.setAttribute('stroke','white');el.setAttribute('stroke-width',employee?'1.3':'.7');el.setAttribute('cx',String(point.x));el.setAttribute('cy',String(point.y));el.style.transition='none';if(employee){el.setAttribute('class','agent');el.setAttribute('data-person',id)}else el.setAttribute('pointer-events','none');el.append(title);g.append(el);
+ return {el,title,pos:{...point},lastNode:{...point},path:[],zone:null,next:0,trip:false,exiting:false,radius,employee,serial:++agentSerial,blockedFor:0,retryAt:0,yielding:false,goal:null}
+}
+// Swept-circle collision: clip the entire attempted segment, not just its end.
+function segmentBlock(a,to,people){
+ let x=a.pos.x,y=a.pos.y,dx=to.x-x,dy=to.y-y,L2=dx*dx+dy*dy,best=1,blocker=null;if(L2<1e-12)return {fraction:1,blocker:null};
+ for(let b of people){if(b===a)continue;let ox=x-b.pos.x,oy=y-b.pos.y,R=personGap(a,b),C=ox*ox+oy*oy-R*R,B=ox*dx+oy*dy;
+  if(C<-.00001){if(B<0){best=0;blocker=b}continue}
+  if(B>=0)continue;let discriminant=B*B-L2*Math.max(0,C);if(discriminant<=0)continue;let t=(-B-Math.sqrt(discriminant))/L2;
+  if(t>=-1e-8&&t<best){best=Math.max(0,t-.02/Math.sqrt(L2));blocker=b}
+ }return {fraction:best,blocker}
+}
+function setAgentTarget(a,target,nav){
+ if(!target)return false;let anchor=a.path[0]||a.pos,path=routePoints(nav,anchor,target);if(path===null)return false;
+ a.path=(a.path.length?[anchor]:[]).concat(path);a.blockedFor=0;a.yielding=false;a.retryAt=0;return true
+}
+function stepAgent(a,dist,people=allAgents()){
+ let moved=0,blocker=null;
+ while(a.path.length&&dist>1e-8){
+  let to=a.path[0],dx=to.x-a.pos.x,dy=to.y-a.pos.y,n=Math.hypot(dx,dy);
+  if(n<1e-8){a.pos={...to};a.lastNode={...to};a.path.shift();continue}
+  let requested=Math.min(n,dist),end={x:a.pos.x+dx/n*requested,y:a.pos.y+dy/n*requested},hit=segmentBlock(a,end,people),step=requested*hit.fraction;
+  if(step>=n-1e-8&&!hit.blocker){a.pos={...to};a.lastNode={...to};a.path.shift()}else if(step>0)a.pos={x:a.pos.x+dx/n*step,y:a.pos.y+dy/n*step};
+  moved+=step;dist-=step;if(hit.blocker){blocker=hit.blocker;break}if(step<1e-8)break
+ }
+ a.el.setAttribute('cx',String(a.pos.x));a.el.setAttribute('cy',String(a.pos.y));return {moved,blocker}
+}
+function occupiedByPeople(a,nav,people){
+ let mask=new Uint8Array(nav.n);
+ for(let b of people){if(a===b)continue;let R=personGap(a,b)+.25;
+  for(let y=Math.max(0,Math.ceil((b.pos.y-R)/GS));y<=Math.min(GR-1,Math.floor((b.pos.y+R)/GS));y++)for(let x=Math.max(0,Math.ceil((b.pos.x-R)/GS));x<=Math.min(GC-1,Math.floor((b.pos.x+R)/GS));x++)if((x*GS-b.pos.x)**2+(y*GS-b.pos.y)**2<R*R)mask[y*GC+x]=1
+ }return mask
+}
+function safeAnchors(a,nav,mask,people){
+ let choices=[a.pos,a.lastNode,a.path[0]].filter(p=>p&&Number.isInteger(p.index)&&nav.reachable[p.index]&&!mask[p.index]&&Math.hypot(p.x-a.pos.x,p.y-a.pos.y)<=GS+.1&&!segmentBlock(a,p,people).blocker);
+ return [...new Map(choices.map(p=>[p.index,p])).values()].sort((p,q)=>Math.hypot(p.x-a.pos.x,p.y-a.pos.y)-Math.hypot(q.x-a.pos.x,q.y-a.pos.y))
+}
+function installRoute(a,anchor,path){a.path=(Math.hypot(anchor.x-a.pos.x,anchor.y-a.pos.y)>.001?[anchor]:[]).concat(path)}
+function rerouteAgent(a,nav,people){
+ if(!a.goal)return false;let mask=occupiedByPeople(a,nav,people);
+ for(let p of safeAnchors(a,nav,mask,people)){let path=routePoints(nav,p,a.goal,mask);if(path!==null){installRoute(a,p,path);a.yielding=false;return true}}
+ return false
+}
+// When two people meet head-on, the later agent gives way. Search backwards
+// and sideways through reachable aisle cells for a passing place, retaining the goal.
+function yieldAgent(a,b,nav,people){
+ if(!b||!b.path.length||a.serial<b.serial||a.yielding||a.pos.door)return false;
+ let mask=occupiedByPeople(a,nav,people),anchors=safeAnchors(a,nav,mask,people);if(!anchors.length)return false;
+ let start=anchors[0],prev=new Int32Array(nav.n);prev.fill(-1);let q=new Int32Array(nav.n),head=0,tail=0;q[tail++]=start.index;prev[start.index]=start.index;
+ let forward=b.path.slice(0,16),best=null,score=-Infinity;
+ while(head<tail&&head<1200){let idx=q[head++],p=nav.point(idx),distance=Math.hypot(p.x-a.pos.x,p.y-a.pos.y);if(distance>85)continue;
+  if(distance>=12){let clearance=Math.min(Math.hypot(p.x-b.pos.x,p.y-b.pos.y),...forward.map(q=>Math.hypot(p.x-q.x,p.y-q.y))),sc=clearance-distance*.25;if(clearance>=personGap(a,b)+3&&sc>score){best=idx;score=sc}}
+  for(let n of nav.neighbors(idx))if(prev[n]===-1&&!mask[n]){prev[n]=idx;q[tail++]=n}
+ }
+ if(best==null)return false;let path=[];for(let idx=best;idx!==start.index;idx=prev[idx])path.push(nav.point(idx));installRoute(a,start,path.reverse());a.yielding=true;a.yieldUntil=motionClock+.6;a.blockedFor=0;return true
+}
+function moveCrowd(dt,nav,people=allAgents()){
+ motionClock+=dt;let budget=3;
+ // Longer-waiting agents get priority; physical collision checks still protect
+ // every other agent, including those already moved this frame.
+ let order=people.slice().sort((a,b)=>b.blockedFor-a.blockedFor||a.serial-b.serial);
+ for(let a of order){
+  if(a.yielding&&!a.path.length){if(motionClock>=a.yieldUntil&&motionClock>=a.retryAt&&budget>0){budget--;a.retryAt=motionClock+.55;if(rerouteAgent(a,nav,people))a.blockedFor=0}continue}
+  if(!a.path.length){a.blockedFor=0;continue}
+  let result=stepAgent(a,dt*(a.employee?180:85),people);
+  if(result.blocker){a.blockedFor+=dt;if(a.blockedFor>=.3&&motionClock>=a.retryAt&&budget>0){budget--;a.retryAt=motionClock+.55;if(rerouteAgent(a,nav,people)){a.blockedFor=0}else if(a.blockedFor>=.65)yieldAgent(a,result.blocker,nav,people)}}
+  else a.blockedFor=0
+ }
+}
+function agentFrame(now){if(!game||!agentPlan||agentGame!==game||agentPlan!==document.querySelector('.main svg.plan')){rafRunning=false;lastAgentFrame=0;return}let dt=lastAgentFrame?Math.min(.1,(now-lastAgentFrame)/1000):0;lastAgentFrame=now;if(!game.paused&&!U().pendingDayEnd&&!document.hidden&&dt>0)moveCrowd(dt,agentNav);if(typeof requestAnimationFrame==='function')requestAnimationFrame(agentFrame);else rafRunning=false}
 function openDoorWorker(t){let b=dayBounds(t),m=minutes(t);if(dayStart(t)<dayStart(game.opening)||closedReason(t)||m<b.from-10||m>b.from+1)return null;let lead=U().leaders[isoDay(t)]?.[0]||[];return present(t).find(p=>p.role<3&&lead.includes(p.id)&&assignment(p,t)?.zone!=='Przerwa')?.id||null}
 function visibleWorkers(t){if(closedReason(t)||U().pendingDayEnd)return [];let m=minutes(t);return active().filter(p=>{let sh=todayShift(p,t);return sh&&contractValid(p,t)&&!absenceAt(p,t)&&m>=sh.a-8&&m<sh.b+5})}
 
 let visualCash=new Map(),wcOwner=null,wcQueue=[],visualDay='';
 function sameTarget(a,p){return p&&a.goal&&p.index===a.goal.index&&p.door===a.goal.door}
 function goAgent(a,p,nav){if(!p)return false;if(sameTarget(a,p))return true;if(setAgentTarget(a,p,nav)){a.goal=p;return true}return false}
-function arrivedAgent(a){return !a.path.length}
+function arrivedAgent(a){return !a.path.length&&!a.yielding}
 function queueSpots(nav,key,target,count,exclude=()=>false){
  if(!target||!count)return [];
  let distance=p=>(p.x-target.x)**2+(p.y-target.y)**2,pool=(nav.regions[key]||[]).map(nav.point).filter(p=>!exclude(p)).sort((a,b)=>distance(a)-distance(b)||a.index-b.index),out=[];
@@ -954,28 +1034,33 @@ function wcWorker(a,p,t,nav,zone){
  if(!eligible&&!owner){wcQueue=wcQueue.filter(id=>id!==p.id);a.wcState=null;return false}
  if(eligible&&!a.wcState&&a.wcDay!==isoDay(t)&&visualRandom()<.12){a.wcState='waiting';a.wcDay=isoDay(t);wcQueue.push(p.id)}
  if(a.wcState==='waiting'&&wcOwner===null&&wcQueue[0]===p.id){wcQueue.shift();wcOwner=p.id;a.wcState='inside';a.wcUntil=null}
- if(a.wcState==='waiting'){let i=wcQueue.indexOf(p.id),spots=queueSpots(nav,'z4',nav.toilet.outside,wcQueue.length+1,q=>nav.inRect(q,nav.geo.toilet.bounds));goAgent(a,spots[i]||nav.toilet.outside,nav);return true}
+ if(a.wcState==='waiting'){let i=wcQueue.indexOf(p.id),spots=queueSpots(nav,'z4',nav.toilet.outside,wcQueue.length+1,q=>nav.inRect(q,nav.geo.toilet.bounds)||Math.hypot(q.x-nav.toilet.outside.x,q.y-nav.toilet.outside.y)<13);goAgent(a,spots[i]||randomAgentPoint('Przerwa',nav,a),nav);return true}
  if(a.wcState==='inside'){goAgent(a,nav.toilet.inside,nav);if(arrivedAgent(a)&&a.wcUntil==null)a.wcUntil=t+60000*(2+Math.floor(visualRandom()*3));if(a.wcUntil!=null&&t>=a.wcUntil)a.wcState='leaving';else return true}
  if(a.wcState==='leaving'){goAgent(a,nav.toilet.outside,nav);if(!arrivedAgent(a))return true;if(wcOwner===p.id)wcOwner=null;a.wcState=null;a.goal=null}
  return false
 }
+function fittingHome(a,nav){
+ let p=nav.drop;if(!p)return randomAgentPoint('Strefa Przymierzalni',nav,a);
+ let pool=nav.regions.z2.map(nav.point).filter(q=>Math.hypot(q.x-p.x,q.y-p.y)>=11&&Math.hypot(q.x-p.x,q.y-p.y)<=40&&!nav.geo.cabins.some(c=>nav.inRect(q,c.fixture))&&!nav.cabins.some(c=>c.outside&&Math.hypot(q.x-c.outside.x,q.y-c.outside.y)<12)).sort((q,r)=>Math.hypot(q.x-p.x,q.y-p.y)-Math.hypot(r.x-p.x,r.y-p.y));
+ return pool.find(q=>freePersonPoint(q,bodyRadius(a),a,true))||randomAgentPoint('Strefa Przymierzalni',nav,a)
+}
 function fittingWorkerTarget(a,t,nav){
  let busy=new Set([...customerNodes.values()].filter(c=>c.cabin!=null).map(c=>c.cabin)),free=nav.cabins.filter((c,i)=>!busy.has(i)&&c.inside&&![...agentNodes.values()].some(w=>w!==a&&w.fitPhase==='clean'&&w.goal?.index===c.inside.index));
- if((a.fitPhase==='clean'||a.fitPhase==='return')&&arrivedAgent(a)){a.fitPhase='home';return nav.drop||randomAgentPoint('Strefa Przymierzalni',nav)}
- if(fittingUnits()>0&&visualRandom()<.3){a.fitPhase='return';return randomAgentPoint('Salon',nav)}
+ if((a.fitPhase==='clean'||a.fitPhase==='return')&&arrivedAgent(a)){a.fitPhase='home';return fittingHome(a,nav)}
+ if(fittingUnits()>0&&visualRandom()<.3){a.fitPhase='return';return randomAgentPoint('Salon',nav,a)}
  if(free.length&&visualRandom()<.24){a.fitPhase='clean';return free[Math.floor(visualRandom()*free.length)].inside}
- a.fitPhase='home';return nav.drop||randomAgentPoint('Strefa Przymierzalni',nav)
+ a.fitPhase='home';return fittingHome(a,nav)
 }
 function customerState(a,state,t){a.state=state;a.until=null;a.next=t;a.goal=null;a.waitSince=t}
 function customerExit(a,t,nav){customerState(a,'exit',t);a.exiting=true;goAgent(a,nav.main.outer,nav)}
-function customerBrowse(a,t,nav){customerState(a,'browse',t);goAgent(a,randomAgentPoint('Salon',nav),nav);a.next=t+60000*(3+Math.floor(visualRandom()*7))}
+function customerBrowse(a,t,nav){customerState(a,'browse',t);goAgent(a,randomAgentPoint('Salon',nav,a),nav);a.next=t+60000*(3+Math.floor(visualRandom()*7))}
 function customerAfterFitting(a,t,nav){let roll=visualRandom();if(roll<.55)customerState(a,'cash-wait',t);else if(roll<.84)customerBrowse(a,t,nav);else customerExit(a,t,nav)}
 function updateCustomers(g,nav,t){
  let open=isOpen(t),desired=open?Math.min(120,Math.max(U().customers,Math.min(60,U().queue||0))):0,live=[...customerNodes.values()].filter(a=>!a.exiting);
  let excess=Math.max(0,live.length-desired);for(let a of live.filter(a=>a.state==='browse').reverse()){if(excess<=0)break;customerExit(a,t,nav);excess--}
  if(!open)for(let a of live){if(a.state==='fit'){customerState(a,'fit-out',t);goAgent(a,nav.cabins[a.cabin]?.outside||nav.drop,nav);a.closeAfterFit=true}else if(a.state==='fit-out')a.closeAfterFit=true;else customerExit(a,t,nav)}
  for(let [id,a] of customerNodes){if(a.exiting&&arrivedAgent(a)){customerNodes.delete(id);a.el.remove()}}
- live=[...customerNodes.values()].filter(a=>!a.exiting);for(let k=live.length;k<desired;k++){let id=++customerSequence,a=makeAgent(g,'c'+id,nav.main.outer,false);customerNodes.set(id,a);customerBrowse(a,t,nav)}
+ live=[...customerNodes.values()].filter(a=>!a.exiting);for(let k=live.length;k<desired;k++){let id=++customerSequence,a=makeAgent(g,'c'+id,nav.main.outer,false);if(!a)break;customerNodes.set(id,a);customerBrowse(a,t,nav)}
  let openCash=activeVisualCash(nav),reservedCash=new Set(),occupiedCabins=new Set();
  for(let a of customerNodes.values()){
   if(a.cashSlot!=null&&a.state==='cash'){if(!openCash.includes(a.cashSlot)){a.cashSlot=null;customerState(a,open?'cash-wait':'exit',t);if(!open)customerExit(a,t,nav)}else reservedCash.add(a.cashSlot)}
@@ -1000,25 +1085,25 @@ function updateCustomers(g,nav,t){
  cashQ=waiting('cash-wait');fitQ=waiting('fit-wait');
  let cashAnchor=nav.stations[0]?.customer||nav.nearest({x:0,y:0},'z1'),cashSpots=queueSpots(nav,'z1',cashAnchor,cashQ.length,p=>nav.stations.some(c=>c.worker&&Math.hypot(p.x-c.worker.x,p.y-c.worker.y)<14||c.customer&&Math.hypot(p.x-c.customer.x,p.y-c.customer.y)<12)||p.y<=(nav.geo.stations[0]?.fixture.y||0));
  let fitSpots=queueSpots(nav,'z2',nav.drop||nav.cabins[0]?.outside,fitQ.length,p=>nav.geo.cabins.some(c=>nav.inRect(p,c.fixture))||nav.cabins.some(c=>c.outside&&Math.hypot(p.x-c.outside.x,p.y-c.outside.y)<10)||nav.drop&&Math.hypot(p.x-nav.drop.x,p.y-nav.drop.y)<12);
- for(let [i,a] of cashQ.entries())goAgent(a,cashSpots[i]||cashAnchor,nav);for(let [i,a] of fitQ.entries())goAgent(a,fitSpots[i]||nav.drop,nav);
+ for(let [i,a] of cashQ.entries())goAgent(a,cashSpots[i]||a.goal||randomAgentPoint('Salon',nav,a),nav);for(let [i,a] of fitQ.entries())goAgent(a,fitSpots[i]||a.goal||randomAgentPoint('Salon',nav,a),nav);
  let labels={browse:'Na salonie','cash-wait':'Kolejka do kas',cash:'Przy kasie','fit-wait':'Kolejka do przymierzalni',fit:'Przymierzanie','fit-out':'Opuszcza kabinę',drop:'Odkłada towar',exit:'Wychodzi'};for(let a of customerNodes.values())a.title.textContent='Klient · '+(labels[a.state]||'Na salonie')
 }
 
 function drawPeople(){
  let svg=document.querySelector('.main svg.plan');if(!svg||!game)return;let ns='http://www.w3.org/2000/svg',g=svg.querySelector('#rmsAgents'),nav=buildNav(game);if(!nav.main||!nav.staff)return;
- if(!g||agentPlan!==svg||agentGame!==game||agentNav!==nav||visualDay!==isoDay(game.now)){if(g)g.remove();g=document.createElementNS(ns,'g');g.id='rmsAgents';svg.append(g);agentNodes=new Map();customerNodes=new Map();visualCash=new Map();wcOwner=null;wcQueue=[];visualDay=isoDay(game.now);agentPlan=svg;agentGame=game;agentNav=nav}
+ if(!g||agentPlan!==svg||agentGame!==game||agentNav!==nav||visualDay!==isoDay(game.now)){if(g)g.remove();g=document.createElementNS(ns,'g');g.id='rmsAgents';svg.append(g);agentNodes=new Map();customerNodes=new Map();visualCash=new Map();wcOwner=null;wcQueue=[];visualDay=isoDay(game.now);motionClock=0;agentPlan=svg;agentGame=game;agentNav=nav}
  let t=game.now,m=minutes(t),people=visibleWorkers(t),ids=new Set(people.map(p=>p.id)),opener=openDoorWorker(t),door=svg.querySelector('#rmsMainDoor');if(door){door.setAttribute('stroke',isOpen(t)?'#33866b':'#9a4f49');door.setAttribute('stroke-dasharray',isOpen(t)?'7 3':'none')}
  for(let [pid,a] of agentNodes)if(!ids.has(pid)){a.el.remove();agentNodes.delete(pid);if(wcOwner===pid)wcOwner=null}
  wcQueue=wcQueue.filter(id=>ids.has(id));assignVisualCash(nav,t,people,opener);
  for(let p of people){
   let sh=todayShift(p,t),before=m<sh.a,after=m>=sh.b,assign=workAssignment(p,t),zone=before?'Przerwa':after?'Wyjście':p.id===opener?'Otwarcie sklepu':assign?.zone||'Salon',a=agentNodes.get(p.id);
-  if(!a){let spawn=before||m<=sh.a+1?nav.staff.outer:randomAgentPoint(zone==='Wyjście'||zone==='Otwarcie sklepu'?'Salon':zone,nav);if(!spawn)continue;a=makeAgent(g,p.id,spawn,true);agentNodes.set(p.id,a)}
+  if(!a){if(after)continue;let spawn=before||m<=sh.a+1?nav.staff.outer:randomAgentPoint(zone==='Wyjście'||zone==='Otwarcie sklepu'?'Salon':zone,nav);if(!spawn)continue;a=makeAgent(g,p.id,spawn,true);if(!a)continue;agentNodes.set(p.id,a)}if(after&&arrivedAgent(a)&&a.pos.door==='staff'){a.el.remove();agentNodes.delete(p.id);continue}
   if(wcWorker(a,p,t,nav,zone)){a.zone='WC';a.title.textContent=p.name+' · '+(a.wcState==='waiting'?'Kolejka do toalety':'Toaleta');continue}
   let station=visualCash.get(p.id);
   if(station!==undefined&&nav.stations[station]?.worker){goAgent(a,nav.stations[station].worker,nav);a.zone='cash:'+station;a.title.textContent=p.name+' · Kasa '+(station+1)+(assign?.temporary?' · '+assign.temporary:'');continue}
   let tasks=assign?.tasks||[],carry=tasks.some(x=>x==='Towarowanie z magazynu'||x==='Wykładanie dostawy')&&agentRegionKeys(zone).some(k=>k.startsWith('d')),mode=carry?zone+'|transport':zone;
   if(zone!=='Strefa Przymierzalni')a.fitPhase=null;
-  if(a.zone!==mode||!a.path.length&&!game.paused&&t>=a.next){let target;if(after)target=nav.staff.outer;else if(p.id===opener)target=nav.main.inner;else if(carry){a.trip=a.zone===mode?!a.trip:true;target=randomAgentPoint(a.trip?'Magazyn':zone,nav)}else if(zone==='Strefa Przymierzalni'){if(a.zone!==mode){a.fitPhase='home';target=nav.drop||randomAgentPoint(zone,nav)}else target=fittingWorkerTarget(a,t,nav)}else target=randomAgentPoint(zone,nav);if(goAgent(a,target,nav)){a.zone=mode;a.next=t+60000*(zone==='Strefa Przymierzalni'?4+Math.floor(visualRandom()*5):2+Math.floor(visualRandom()*4))}}
+  if(a.zone!==mode||arrivedAgent(a)&&!game.paused&&t>=a.next){let target;if(after)target=nav.staff.outer;else if(p.id===opener)target=nav.main.inner;else if(carry){a.trip=a.zone===mode?!a.trip:true;target=randomAgentPoint(a.trip?'Magazyn':zone,nav,a)}else if(zone==='Strefa Przymierzalni'){if(a.zone!==mode){a.fitPhase='home';target=fittingHome(a,nav)}else target=fittingWorkerTarget(a,t,nav)}else target=randomAgentPoint(zone,nav,a);if(goAgent(a,target,nav)){a.zone=mode;a.next=t+60000*(zone==='Strefa Przymierzalni'?4+Math.floor(visualRandom()*5):2+Math.floor(visualRandom()*4))}}
   a.title.textContent=p.name+' · '+R[p.role]+' · '+(before?'Przed zmianą – socjal':after?'Koniec zmiany':zone)+(assign?.temporary?' · '+assign.temporary:'')+(carry?(a.trip?' · po towar do magazynu':' · na dział z towarem'):'')
  }
  let opened=new Set(activeVisualCash(nav));for(let i=0;i<nav.stations.length;i++){let el=svg.querySelector('#rms-cash-'+(i+1));if(el)el.setAttribute('fill',opened.has(i)?'#8bc5a6':'#e5e9ec')}
