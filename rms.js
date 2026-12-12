@@ -773,6 +773,16 @@ function finishDay(){
  advanceWorkday(Date.parse(p.date));
 }
 
+function openingDateHUD(){
+ let el=document.getElementById('countdown');if(!el||!el.parentElement)return;
+ let info=el.parentElement.querySelector('#rms-opening-date');
+ if(!info){info=document.createElement('small');info.id='rms-opening-date';info.style.cssText='display:block;margin:5px 0 0;font-size:12px;line-height:1.4;overflow-wrap:anywhere;';el.parentElement.append(info)}
+ let planned=dayStart(game.opening),first=planned;
+ for(let i=0;i<366&&closedReason(first);i++)first+=DAY;
+ let format=t=>new Intl.DateTimeFormat('pl-PL',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'}).format(new Date(t));
+ info.textContent='Termin otwarcia: '+format(planned)+(first!==planned?(!closedReason(first)?' · pierwszy dzień handlowy wg ustawień: '+format(first):' · brak dni otwarcia w najbliższym roku'):'');
+}
+
 updateClock=function(){
  if(!game)return;init();let s=U();
  if(!s.pendingDayEnd&&!s.closed){deliveryDaily(game.now,true);promoPrepReminder(game.now)}
@@ -788,13 +798,13 @@ updateClock=function(){
  if(!pending)for(let n=0;s.last<end&&n<576&&!s.closed;n++){s.last+=Q;tick(s.last)}
  if(reached&&!s.closed){let l=s.ledger[s.activeDay]||{};s.customers=0;s.queue=0;s.pendingDayEnd={date:s.activeDay,end:timeLabel(cutoff),revenue:l.revenue||0,visits:l.visits||0};game.paused=true;carry=0;save()}
  if(s.pendingDayEnd)game.paused=true;
- oldUpdate();
+ oldUpdate();openingDateHUD();
  let metrics=document.querySelectorAll('.metric strong');if(metrics.length>=5){let f=rolling();metrics[0].textContent=s.closed?'Zamknięty przez centralę':s.pendingDayEnd?'Koniec dnia':game.now<game.opening?'W przygotowaniu':isOpen(game.now)?'Otwarty':'Zamknięty';metrics[2].textContent=f.margin===null?'—':num(f.margin)+'%';metrics[3].textContent=s.customers;metrics[4].textContent=s.pendingDayEnd?0:present().length}
  let pause=document.getElementById('pause');if(pause){pause.disabled=!!s.pendingDayEnd||s.closed;if(s.pendingDayEnd)pause.textContent='Koniec dnia'}
  drawPeople();let live=document.getElementById('rms-support-live');if(live&&!live.querySelector('details[open]'))live.innerHTML=supportStatusHTML();updateNotificationBadges();if(s.pendingDayEnd)showDaySummary();
 };
 renderGame=function(){date=null;graphMonth=null;graphPerson=null;focus=null;employeeCalendarMonth=null;filterDep=0;filterColl='BASIC';orderType='';orderColor=colors[0];orderQuantities={};orderContext='';orderSelectedAt=null;priceSearch='';priceDep='all';priceCollection='all';priceTab='regular';init();oldRender();updateNotificationBadges();let p=document.querySelector('.main .section p.muted');if(p)p.textContent='Plan placówki · kliknij niebieską postać, aby otworzyć kartotekę.';updateClock()};
-menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.29 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.29 · wersja alfa · trzy niezależne zapisy lokalne'};
+menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.30 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.30 · wersja alfa · trzy niezależne zapisy lokalne'};
 
 
 let agentPlan=null,agentGame=null,agentNodes=new Map(),customerNodes=new Map(),visualSeed=1234567,agentNav=null,rafRunning=false,lastAgentFrame=0,customerSequence=0;
