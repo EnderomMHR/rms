@@ -931,11 +931,12 @@ function freePersonPoint(p,radius,except=null,reserve=false,people=allAgents()){
 function randomAgentPoint(zone,nav,except=null,radius=except?bodyRadius(except):5.7){
  let people=allAgents(),keys=agentRegionKeys(zone).filter(k=>nav.regions[k]?.length),offset=Math.floor(visualRandom()*keys.length);
  for(let j=0;j<keys.length;j++){let key=keys[(j+offset)%keys.length],pool=nav.regions[key],start=Math.floor(visualRandom()*pool.length);
-  for(let n=0;n<pool.length;n++){let p=nav.point(pool[(start+n)%pool.length]);if(key==='z2'&&(nav.geo.cabins.some(c=>nav.inRect(p,c.fixture))||nav.drop&&Math.hypot(p.x-nav.drop.x,p.y-nav.drop.y)<14)||key==='z4'&&nav.geo.toilet&&(nav.inRect(p,nav.geo.toilet.bounds)||Math.hypot(p.x-nav.toilet.outside.x,p.y-nav.toilet.outside.y)<13)||key==='z1'&&nav.stations.some(c=>[c.worker,c.customer].some(q=>q&&Math.hypot(p.x-q.x,p.y-q.y)<13)))continue;if(freePersonPoint(p,radius,except,true,people))return {...p,key}}
+  for(let n=0;n<pool.length;n++){let p=nav.point(pool[(start+n)%pool.length]);if(key==='z2'&&(nav.geo.cabins.some(c=>nav.inRect(p,c.fixture))||nav.drop&&Math.hypot(p.x-nav.drop.x,p.y-nav.drop.y)<14)||key==='z4'&&nav.geo.toilet&&(nav.inRect(p,nav.geo.toilet.bounds)||nav.toilet?.outside&&Math.hypot(p.x-nav.toilet.outside.x,p.y-nav.toilet.outside.y)<13)||key==='z1'&&nav.stations.some(c=>[c.worker,c.customer].some(q=>q&&Math.hypot(p.x-q.x,p.y-q.y)<13)))continue;if(freePersonPoint(p,radius,except,true,people))return {...p,key}}
  }return null
 }
+function doorSpawnFree(p,radius){return freePersonPoint(p,radius)&&!allAgents().some(a=>a.goal?.door===p.door&&Math.hypot(a.pos.x-p.x,a.pos.y-p.y)<55)}
 function makeAgent(g,id,point,employee){
- let radius=employee?5.7:3.4;if(!freePersonPoint(point,radius))return null;
+ let radius=employee?5.7:3.4;if(point?.door?!doorSpawnFree(point,radius):!freePersonPoint(point,radius))return null;
  let ns='http://www.w3.org/2000/svg',el=document.createElementNS(ns,'circle'),title=document.createElementNS(ns,'title');el.setAttribute('r',employee?'5':'3');el.setAttribute('fill',employee?'#3269b0':'#547d67');el.setAttribute('stroke','white');el.setAttribute('stroke-width',employee?'1.3':'.7');el.setAttribute('cx',String(point.x));el.setAttribute('cy',String(point.y));el.style.transition='none';if(employee){el.setAttribute('class','agent');el.setAttribute('data-person',id)}else el.setAttribute('pointer-events','none');el.append(title);g.append(el);
  return {el,title,pos:{...point},lastNode:{...point},path:[],zone:null,next:0,trip:false,exiting:false,radius,employee,serial:++agentSerial,blockedFor:0,retryAt:0,yielding:false,goal:null}
 }
@@ -992,6 +993,15 @@ function yieldAgent(a,b,nav,people){
  }
  if(best==null)return false;let path=[];for(let idx=best;idx!==start.index;idx=prev[idx])path.push(nav.point(idx));installRoute(a,start,path.reverse());a.yielding=true;a.yieldUntil=motionClock+.6;a.blockedFor=0;return true
 }
+function alternateRoamGoal(a,nav){
+ // Service, queue, doorway and WC reservations remain fixed. Only discretionary
+ // browsing and ordinary walking targets may move to another free position.
+ if(!a.goal||a.goal.door||a.wcState||a.fitPhase||String(a.zone||'').startsWith('cash:')||a.zone==='Otwarcie sklepu')return null;
+ if(!a.employee&&a.state!=='browse')return null;
+ let key=a.goal.key||nav.geo.rs.find(r=>a.goal.x>r.x&&a.goal.x<r.x+r.w&&a.goal.y>r.y&&a.goal.y<r.y+r.h)?.key;
+ let zone=key?.startsWith('d')?(['Strefa Damska','Strefa Męska','Strefa Dziecięca','Strefa Dziecięca','Strefa Dziecięca'][+key.slice(1)]):({z1:'Strefa Kas',z2:'Strefa Przymierzalni',z3:'Magazyn',z4:'Przerwa'}[key]);
+ return zone?randomAgentPoint(zone,nav,a):null
+}
 function moveCrowd(dt,nav,people=allAgents()){
  motionClock+=dt;let budget=3;
  // Longer-waiting agents get priority; physical collision checks still protect
@@ -1001,11 +1011,11 @@ function moveCrowd(dt,nav,people=allAgents()){
   if(a.yielding&&!a.path.length){if(motionClock>=a.yieldUntil&&motionClock>=a.retryAt&&budget>0){budget--;a.retryAt=motionClock+.55;if(rerouteAgent(a,nav,people))a.blockedFor=0}continue}
   if(!a.path.length){a.blockedFor=0;continue}
   let result=stepAgent(a,dt*(a.employee?180:85),people);
-  if(result.blocker){a.blockedFor+=dt;if(a.blockedFor>=.3&&motionClock>=a.retryAt&&budget>0){budget--;a.retryAt=motionClock+.55;if(rerouteAgent(a,nav,people)){a.blockedFor=0}else if(a.blockedFor>=.65)yieldAgent(a,result.blocker,nav,people)}}
+  if(result.blocker){a.blockedFor+=dt;if(a.blockedFor>=.3&&motionClock>=a.retryAt&&budget>0){budget--;a.retryAt=motionClock+.55;if(rerouteAgent(a,nav,people)){a.blockedFor=0}else if(a.blockedFor>=3&&result.blocker&&!result.blocker.path.length){let p=alternateRoamGoal(a,nav);if(p){let old=a.goal;a.goal=p;if(rerouteAgent(a,nav,people))a.blockedFor=0;else a.goal=old}}else if(a.blockedFor>=.65)yieldAgent(a,result.blocker,nav,people)}}
   else a.blockedFor=0
  }
 }
-function agentFrame(now){if(!game||!agentPlan||agentGame!==game||agentPlan!==document.querySelector('.main svg.plan')){rafRunning=false;lastAgentFrame=0;return}let dt=lastAgentFrame?Math.min(.1,(now-lastAgentFrame)/1000):0;lastAgentFrame=now;if(!game.paused&&!U().pendingDayEnd&&!document.hidden&&dt>0)moveCrowd(dt,agentNav);if(typeof requestAnimationFrame==='function')requestAnimationFrame(agentFrame);else rafRunning=false}
+function agentFrame(now){if(!game||!agentPlan||agentGame!==game||agentPlan!==document.querySelector('.main svg.plan')){rafRunning=false;lastAgentFrame=0;return}let dt=lastAgentFrame?Math.min(.1,(now-lastAgentFrame)/1000):0;lastAgentFrame=now;if(!game.paused&&!U().pendingDayEnd&&!document.hidden&&dt>0){moveCrowd(dt,agentNav);for(let [id,a] of customerNodes)if(a.exiting&&arrivedAgent(a)&&a.pos.door==='main'){a.el.remove();customerNodes.delete(id)}for(let [id,a] of agentNodes)if(a.zone==='Wyjście'&&arrivedAgent(a)&&a.pos.door==='staff'){a.el.remove();agentNodes.delete(id)}}if(typeof requestAnimationFrame==='function')requestAnimationFrame(agentFrame);else rafRunning=false}
 function openDoorWorker(t){let b=dayBounds(t),m=minutes(t);if(dayStart(t)<dayStart(game.opening)||closedReason(t)||m<b.from-10||m>b.from+1)return null;let lead=U().leaders[isoDay(t)]?.[0]||[];return present(t).find(p=>p.role<3&&lead.includes(p.id)&&assignment(p,t)?.zone!=='Przerwa')?.id||null}
 function visibleWorkers(t){if(closedReason(t)||U().pendingDayEnd)return [];let m=minutes(t);return active().filter(p=>{let sh=todayShift(p,t);return sh&&contractValid(p,t)&&!absenceAt(p,t)&&m>=sh.a-8&&m<sh.b+5})}
 
