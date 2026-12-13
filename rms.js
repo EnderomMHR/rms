@@ -971,14 +971,45 @@ function occupiedByPeople(a,nav,people){
  }return mask
 }
 
+
+function staticSegmentClear(nav,from,to){
+ // Exact geometry test for short local manoeuvres off the navigation lattice.
+ // Keep the same margins used by the static navigation grid.
+ if(to.x<=0||to.x>=PW||to.y<=0||to.y>=PH||from.x<=0||from.x>=PW||from.y<=0||from.y>=PH)return false;
+ let obstacles=nav.localObstacles;
+ if(!obstacles){
+  obstacles=nav.geo.walls.map(w=>[Math.min(w.x1,w.x2)-7,Math.min(w.y1,w.y2)-7,Math.max(w.x1,w.x2)+7,Math.max(w.y1,w.y2)+7]);
+  for(let f of nav.geo.fixtures)if(!f.walkable)obstacles.push([f.x-6,f.y-6,f.x+f.w+6,f.y+f.h+6]);
+  nav.localObstacles=obstacles
+ }
+ let dx=to.x-from.x,dy=to.y-from.y,minX=Math.min(from.x,to.x),maxX=Math.max(from.x,to.x),minY=Math.min(from.y,to.y),maxY=Math.max(from.y,to.y);
+ for(let [x1,y1,x2,y2] of obstacles){
+  if(maxX<x1||minX>x2||maxY<y1||minY>y2)continue;
+  let lo=0,hi=1,miss=false;
+  for(let [p,v,low,high] of [[from.x,dx,x1,x2],[from.y,dy,y1,y2]]){
+   if(Math.abs(v)<1e-9){if(p<low||p>high){miss=true;break}}
+   else{let t1=(low-p)/v,t2=(high-p)/v;lo=Math.max(lo,Math.min(t1,t2));hi=Math.min(hi,Math.max(t1,t2));if(lo>hi){miss=true;break}}
+  }
+  if(!miss)return false
+ }return true
+}
 function safeAnchors(a,nav,mask,people){
- let choices=[a.pos,a.lastNode,a.path[0]].filter(p=>{
-  if(!p||segmentBlock(a,p,people).blocker)return false;
+ let choices=[],seen=new Set(),add=(p,known=false)=>{
+  if(!p)return;let key=p.door?'door:'+p.door+':'+p.x+':'+p.y:p.index;if(seen.has(key))return;seen.add(key);
   let d=Math.hypot(p.x-a.pos.x,p.y-a.pos.y);
-  if(p.door)return d<=26&&!!nav[p.door];
-  return Number.isInteger(p.index)&&nav.reachable[p.index]&&!mask[p.index]&&d<=GS+.1
- });
- return [...new Map(choices.map(p=>[p.door?'door:'+p.door+':'+p.x+':'+p.y:p.index,p])).values()].sort((p,q)=>Math.hypot(p.x-a.pos.x,p.y-a.pos.y)-Math.hypot(q.x-a.pos.x,q.y-a.pos.y))
+  if(p.door){if(!known||d>26||!nav[p.door])return}
+  else if(!Number.isInteger(p.index)||!nav.reachable[p.index]||d>18||!known&&!staticSegmentClear(nav,a.pos,p))return;
+  // A contact point can lie in the conservative routing mask, but still be
+  // physically clear. Leaving that point is legal; crossing a person is not.
+  if(!freePersonPoint(p,bodyRadius(a),a,false,people)||segmentBlock(a,p,people).blocker)return;
+  choices.push(p)
+ };
+ add(a.pos,true);add(a.lastNode,true);add(a.path[0],true);
+ if(a.pos.x>0&&a.pos.x<PW&&a.pos.y>0&&a.pos.y<PH){
+  let x0=Math.round(a.pos.x/GS),y0=Math.round(a.pos.y/GS);
+  for(let y=Math.max(1,y0-3);y<=Math.min(GR-2,y0+3);y++)for(let x=Math.max(1,x0-3);x<=Math.min(GC-2,x0+3);x++)add(nav.point(y*GC+x))
+ }
+ return choices.sort((p,q)=>Number(!!mask[p.index])-Number(!!mask[q.index])||Math.hypot(p.x-a.pos.x,p.y-a.pos.y)-Math.hypot(q.x-a.pos.x,q.y-a.pos.y)).slice(0,16)
 }
 function installRoute(a,anchor,path){a.path=(Math.hypot(anchor.x-a.pos.x,anchor.y-a.pos.y)>.001?[anchor]:[]).concat(path)}
 function rerouteAgent(a,nav,people){
@@ -1005,18 +1036,18 @@ function yieldAgent(a,b,nav,people){
   let portal=nav[outside.door],o=portal.outer,dx=o.x-portal.inner.x,dy=o.y-portal.inner.y,hor=Math.abs(dx)<Math.abs(dy);
   for(let offset of [16,-16,28,-28]){let p={x:o.x+(hor?offset:0),y:o.y+(hor?0:offset),door:outside.door};if(freePersonPoint(p,bodyRadius(a),a,false,people)&&!segmentBlock({...a,pos:outside},p,people.filter(x=>x!==a)).blocker&&Math.hypot(p.x-b.pos.x,p.y-b.pos.y)>personGap(a,b)+5)return holdFor(a,b,outside,[p])}
  }
- let start=anchors.find(p=>!p.door);if(!start)return false;
+ let start=anchors.find(p=>!p.door&&!mask[p.index])||anchors.find(p=>!p.door);if(!start)return false;
  let prev=new Int32Array(nav.n);prev.fill(-1);let q=new Int32Array(nav.n),head=0,tail=0;q[tail++]=start.index;prev[start.index]=start.index;
- let forward=b.path.slice(0,28),best=null,score=-Infinity;
+ let forward=b.path.slice(0,28),best=null,score=-Infinity,fallback=null,fallbackScore=-Infinity;
  while(head<tail&&head<1800){let idx=q[head++],p=nav.point(idx),distance=Math.hypot(p.x-a.pos.x,p.y-a.pos.y);if(distance>110)continue;
   if(distance>=10){let clearance=Math.min(Math.hypot(p.x-b.pos.x,p.y-b.pos.y),...forward.map(q=>Math.hypot(p.x-q.x,p.y-q.y))),sc=Math.min(35,clearance)-distance*.34;
    // Do not retreat into cabins, WC, or dedicated service positions.
    let forbidden=nav.geo.cabins.some(c=>nav.inRect(p,c.fixture))||nav.geo.toilet&&nav.inRect(p,nav.geo.toilet.bounds)||nav.stations.some(c=>[c.worker,c.customer].some(q=>q&&Math.hypot(p.x-q.x,p.y-q.y)<personGap(a,b)))||nav.drop&&Math.hypot(p.x-nav.drop.x,p.y-nav.drop.y)<12||[nav.main,nav.staff].some(d=>d&&Math.hypot(p.x-d.inner.x,p.y-d.inner.y)<18);
-   if(!forbidden&&clearance>=personGap(a,b)+2&&sc>score){best=idx;score=sc}
+   if(!forbidden&&clearance>=personGap(a,b)+2&&sc>score){best=idx;score=sc}let away=Math.hypot(p.x-b.pos.x,p.y-b.pos.y)-Math.hypot(a.pos.x-b.pos.x,a.pos.y-b.pos.y);if(!forbidden&&away>=7&&away-distance*.35>fallbackScore){fallback=idx;fallbackScore=away-distance*.35}
   }
   for(let n of nav.neighbors(idx))if(prev[n]===-1&&!mask[n]){prev[n]=idx;q[tail++]=n}
  }
- if(best==null)return false;let path=[];for(let idx=best;idx!==start.index;idx=prev[idx])path.push(nav.point(idx));return holdFor(a,b,start,path.reverse())
+ if(best==null)best=fallback;if(best==null)return false;let path=[];for(let idx=best;idx!==start.index;idx=prev[idx])path.push(nav.point(idx));return holdFor(a,b,start,path.reverse())
 }
 function tryResolveBlock(a,b,nav,people){
  if(!b)return false;
@@ -1055,11 +1086,11 @@ function moveCrowd(dt,nav,people=allAgents()){
     if(a.yielding){
      // A retreat may itself be obstructed: resume planning instead of getting trapped.
      if(a.blockedFor>1.5){a.yielding=false;a.yieldFor=null;if(!rerouteAgent(a,nav,people))tryResolveBlock(a,result.blocker,nav,people)}
-    }else if(a.blockedFor>=.8&&tryResolveBlock(a,result.blocker,nav,people)){
+    }else if(a.blockedFor>=.65&&tryResolveBlock(a,result.blocker,nav,people)){
      // Do not immediately undo an agreed passing manoeuvre.
     }else if(rerouteAgent(a,nav,people)){
      // Keep the waiting age until the agent makes actual progress.
-    }else if(a.blockedFor>=3){let p=alternateRoamGoal(a,nav);if(p){let old=a.goal;a.goal=p;if(rerouteAgent(a,nav,people))a.blockedFor=0;else a.goal=old}}
+    }else if(a.blockedFor>=3){let p=alternateRoamGoal(a,nav);if(p){let old=a.goal;a.goal=p;if(rerouteAgent(a,nav,people))a.blockedFor=0;else a.goal=old}if(a.blockedFor>=6)tryResolveBlock(a,result.blocker,nav,people)}
    }
   }else if(result.moved>1||!a.path.length)a.blockedFor=0
  }
