@@ -816,7 +816,7 @@ function buildNav(g){let geo=geometryFor(g);if(geo.nav)return geo.nav;let n=GC*G
  let main=portal(geo.main),staff=portal(geo.staff),reachable=new Uint8Array(n),queue=new Int32Array(n),tail=0;if(main){queue[tail++]=main.inner.index;reachable[main.inner.index]=1;for(let head=0;head<tail;head++)for(let j of neighbors(queue[head]))if(!reachable[j]){reachable[j]=1;queue[tail++]=j}}
  let regions={};for(let r of geo.rs)regions[r.key]=[];for(let i=0;i<n;i++)if(reachable[i]){let p=point(i),r=geo.rs.find(r=>p.x>r.x+4&&p.x<r.x+r.w-4&&p.y>r.y+4&&p.y<r.y+r.h-4);if(r)regions[r.key].push(i)}let nearest=(target,key,exclude)=>{if(!target)return null;let pool=regions[key]||[],best=null,dist=Infinity;for(let i of pool){let p=point(i);if(exclude?.(p))continue;let d=(p.x-target.x)**2+(p.y-target.y)**2;if(d<dist){best=p;dist=d}}return best};let inRect=(p,r)=>p.x>r.x+5&&p.x<r.x+r.w-5&&p.y>r.y+5&&p.y<r.y+r.h-5;let stations=geo.stations.map(x=>({...x,worker:nearest(x.worker,'z1',p=>p.y>=x.fixture.y),customer:nearest(x.customer,'z1',p=>p.y<=x.fixture.y+x.fixture.h)})),cabins=geo.cabins.map(x=>({...x,inside:nearest(x.inside,'z2',p=>!inRect(p,x.fixture)),outside:nearest(x.outside,'z2',p=>geo.cabins.some(c=>inRect(p,c.fixture)))})),toilet=geo.toilet?{...geo.toilet,inside:nearest(geo.toilet.inside,'z4',p=>!inRect(p,geo.toilet.bounds)),outside:nearest(geo.toilet.outside,'z4',p=>inRect(p,geo.toilet.bounds))}:null;let drop=nearest(geo.drop,'z2',p=>geo.cabins.some(c=>inRect(p,c.fixture)));geo.nav={geo,blocked,reachable,regions,point,neighbors,main,staff,n,stations,cabins,toilet,drop,nearest,inRect};return geo.nav}
 function routeGrid(nav,a,b,occupied=null){if(a===b)return [];if(!nav.reachable[a]||!nav.reachable[b]||occupied?.[b])return null;let prev=new Int32Array(nav.n);prev.fill(-1);let q=new Int32Array(nav.n),head=0,tail=0;q[tail++]=a;prev[a]=a;while(head<tail&&prev[b]===-1){let i=q[head++];for(let j of nav.neighbors(i))if(prev[j]===-1&&!occupied?.[j]){prev[j]=i;q[tail++]=j}}if(prev[b]===-1)return null;let path=[];for(let i=b;i!==a;i=prev[i])path.push(nav.point(i));return path.reverse()}
-function routePoints(nav,from,to,occupied=null){if(from.door&&from.door===to.door)return [];let a=from.door?nav[from.door]?.inner:from,b=to.door?nav[to.door]?.inner:to;if(!a||!b)return null;let path=routeGrid(nav,a.index,b.index,occupied);if(path===null)return null;if(from.door)path.unshift(a);if(to.door)path.push(to);return path}
+function routePoints(nav,from,to,occupied=null){if(from.door&&from.door===to.door)return Math.hypot(from.x-to.x,from.y-to.y)<.001?[]:[to];let a=from.door?nav[from.door]?.inner:from,b=to.door?nav[to.door]?.inner:to;if(!a||!b)return null;let path=routeGrid(nav,a.index,b.index,occupied);if(path===null)return null;if(from.door){path.unshift(a);let outer=nav[from.door]?.outer;if(outer&&Math.hypot(from.x-outer.x,from.y-outer.y)>.001)path.unshift(outer)}if(to.door){let outer=nav[to.door]?.outer;if(outer&&Math.hypot(to.x-outer.x,to.y-outer.y)>.001)path.push(outer);path.push(to)}return path}
 function layoutProblems(g){let n=buildNav(g),out=[];if(!n.main)out.push('Brak dostępnego wejścia klientów.');if(!n.staff||!n.reachable[n.staff.inner.index])out.push('Brak dostępnego wejścia pracowniczego.');for(let r of n.geo.rs)if(!n.regions[r.key]?.length)out.push('Brak przejścia: '+r.label+'.');if(n.geo.fixtures.filter(f=>f.kind==='cash').length!==Math.min(100,g.cash))out.push('Za mało miejsca na kasy z przejściami.');if(n.geo.fixtures.filter(f=>f.kind==='fitting').length!==Math.min(100,g.fit))out.push('Za mało miejsca na przymierzalnie z przejściami.');if(n.stations.some(x=>!x.worker||!x.customer||x.worker.index===x.customer.index))out.push('Brak dostępu do stanowiska kasowego.');if(n.cabins.some(x=>!x.inside||!x.outside))out.push('Brak wejścia do kabiny.');if(!n.drop)out.push('Brak miejsca na blat przymierzalni.');if(!n.toilet?.inside||!n.toilet?.outside)out.push('Brak dostępnej toalety.');return out}
 function salesCapacity(g=game){return sum(geometryFor(g).cap)}
 function floorCapacityFor(dep,g=game){return geometryFor(g).cap[dep]||0}
@@ -915,7 +915,7 @@ updateClock=function(){
  drawPeople();let live=document.getElementById('rms-support-live');if(live&&!live.querySelector('details[open]'))live.innerHTML=supportStatusHTML();updateNotificationBadges();if(s.pendingDayEnd)showDaySummary();
 };
 renderGame=function(){date=null;graphMonth=null;graphPerson=null;focus=null;employeeCalendarMonth=null;filterDep=0;filterColl='BASIC';orderType='';orderColor=colors[0];orderQuantities={};orderContext='';orderSelectedAt=null;priceSearch='';priceDep='all';priceCollection='all';priceTab='regular';init();oldRender();updateNotificationBadges();let p=document.querySelector('.main .section p.muted');if(p)p.textContent='Plan placówki · kliknij niebieską postać, aby otworzyć kartotekę.';updateClock()};
-menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.35 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.35 · wersja alfa · trzy niezależne zapisy lokalne'};
+menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.36 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.36 · wersja alfa · trzy niezależne zapisy lokalne'};
 
 
 let agentPlan=null,agentGame=null,agentNodes=new Map(),customerNodes=new Map(),agentSerial=0,motionClock=0,visualSeed=1234567,agentNav=null,rafRunning=false,lastAgentFrame=0,customerSequence=0;
@@ -931,10 +931,10 @@ function freePersonPoint(p,radius,except=null,reserve=false,people=allAgents()){
 function randomAgentPoint(zone,nav,except=null,radius=except?bodyRadius(except):5.7){
  let people=allAgents(),keys=agentRegionKeys(zone).filter(k=>nav.regions[k]?.length),offset=Math.floor(visualRandom()*keys.length);
  for(let j=0;j<keys.length;j++){let key=keys[(j+offset)%keys.length],pool=nav.regions[key],start=Math.floor(visualRandom()*pool.length);
-  for(let n=0;n<pool.length;n++){let p=nav.point(pool[(start+n)%pool.length]);if(key==='z2'&&(nav.geo.cabins.some(c=>nav.inRect(p,c.fixture))||nav.drop&&Math.hypot(p.x-nav.drop.x,p.y-nav.drop.y)<14)||key==='z4'&&nav.geo.toilet&&(nav.inRect(p,nav.geo.toilet.bounds)||nav.toilet?.outside&&Math.hypot(p.x-nav.toilet.outside.x,p.y-nav.toilet.outside.y)<13)||key==='z1'&&nav.stations.some(c=>[c.worker,c.customer].some(q=>q&&Math.hypot(p.x-q.x,p.y-q.y)<13)))continue;if(freePersonPoint(p,radius,except,true,people))return {...p,key}}
+  for(let n=0;n<pool.length;n++){let p=nav.point(pool[(start+n)%pool.length]);if(key==='z2'&&(nav.geo.cabins.some(c=>nav.inRect(p,c.fixture))||nav.drop&&Math.hypot(p.x-nav.drop.x,p.y-nav.drop.y)<14)||key==='z4'&&nav.geo.toilet&&(nav.inRect(p,nav.geo.toilet.bounds)||nav.toilet?.outside&&Math.hypot(p.x-nav.toilet.outside.x,p.y-nav.toilet.outside.y)<13)||key==='z1'&&nav.stations.some(c=>[c.worker,c.customer].some(q=>q&&Math.hypot(p.x-q.x,p.y-q.y)<13)))continue;if([nav.main,nav.staff].some(d=>d&&Math.hypot(p.x-d.inner.x,p.y-d.inner.y)<26))continue;if(nav.geo.doors.some(d=>['inside','open'].includes(d.kind)&&Math.hypot(p.x-d.x,p.y-d.y)<22))continue;if(freePersonPoint(p,radius,except,true,people))return {...p,key}}
  }return null
 }
-function doorSpawnFree(p,radius){return freePersonPoint(p,radius)&&!allAgents().some(a=>a.goal?.door===p.door&&Math.hypot(a.pos.x-p.x,a.pos.y-p.y)<55)}
+function doorSpawnFree(p,radius){return freePersonPoint(p,radius)&&!allAgents().some(a=>a.goal?.door===p.door&&Math.hypot(a.pos.x-p.x,a.pos.y-p.y)<100)}
 function makeAgent(g,id,point,employee){
  let radius=employee?5.7:3.4;if(point?.door?!doorSpawnFree(point,radius):!freePersonPoint(point,radius))return null;
  let ns='http://www.w3.org/2000/svg',el=document.createElementNS(ns,'circle'),title=document.createElementNS(ns,'title');el.setAttribute('r',employee?'5':'3');el.setAttribute('fill',employee?'#3269b0':'#547d67');el.setAttribute('stroke','white');el.setAttribute('stroke-width',employee?'1.3':'.7');el.setAttribute('cx',String(point.x));el.setAttribute('cy',String(point.y));el.style.transition='none';if(employee){el.setAttribute('class','agent');el.setAttribute('data-person',id)}else el.setAttribute('pointer-events','none');el.append(title);g.append(el);
@@ -951,7 +951,7 @@ function segmentBlock(a,to,people){
 }
 function setAgentTarget(a,target,nav){
  if(!target)return false;let anchor=a.path[0]||a.pos,path=routePoints(nav,anchor,target);if(path===null)return false;
- a.path=(a.path.length?[anchor]:[]).concat(path);a.blockedFor=0;a.yielding=false;a.retryAt=0;return true
+ a.path=(a.path.length?[anchor]:[]).concat(path);a.blockedFor=0;a.yielding=false;a.yieldFor=null;a.retryAt=0;a.lastProgress=motionClock;return true
 }
 function stepAgent(a,dist,people=allAgents()){
  let moved=0,blocker=null;
@@ -966,32 +966,64 @@ function stepAgent(a,dist,people=allAgents()){
 }
 function occupiedByPeople(a,nav,people){
  let mask=new Uint8Array(nav.n);
- for(let b of people){if(a===b)continue;let R=personGap(a,b)+.25;
+ for(let b of people){if(a===b)continue;let R=personGap(a,b)+.65;
   for(let y=Math.max(0,Math.ceil((b.pos.y-R)/GS));y<=Math.min(GR-1,Math.floor((b.pos.y+R)/GS));y++)for(let x=Math.max(0,Math.ceil((b.pos.x-R)/GS));x<=Math.min(GC-1,Math.floor((b.pos.x+R)/GS));x++)if((x*GS-b.pos.x)**2+(y*GS-b.pos.y)**2<R*R)mask[y*GC+x]=1
  }return mask
 }
+
 function safeAnchors(a,nav,mask,people){
- let choices=[a.pos,a.lastNode,a.path[0]].filter(p=>p&&Number.isInteger(p.index)&&nav.reachable[p.index]&&!mask[p.index]&&Math.hypot(p.x-a.pos.x,p.y-a.pos.y)<=GS+.1&&!segmentBlock(a,p,people).blocker);
- return [...new Map(choices.map(p=>[p.index,p])).values()].sort((p,q)=>Math.hypot(p.x-a.pos.x,p.y-a.pos.y)-Math.hypot(q.x-a.pos.x,q.y-a.pos.y))
+ let choices=[a.pos,a.lastNode,a.path[0]].filter(p=>{
+  if(!p||segmentBlock(a,p,people).blocker)return false;
+  let d=Math.hypot(p.x-a.pos.x,p.y-a.pos.y);
+  if(p.door)return d<=26&&!!nav[p.door];
+  return Number.isInteger(p.index)&&nav.reachable[p.index]&&!mask[p.index]&&d<=GS+.1
+ });
+ return [...new Map(choices.map(p=>[p.door?'door:'+p.door+':'+p.x+':'+p.y:p.index,p])).values()].sort((p,q)=>Math.hypot(p.x-a.pos.x,p.y-a.pos.y)-Math.hypot(q.x-a.pos.x,q.y-a.pos.y))
 }
 function installRoute(a,anchor,path){a.path=(Math.hypot(anchor.x-a.pos.x,anchor.y-a.pos.y)>.001?[anchor]:[]).concat(path)}
 function rerouteAgent(a,nav,people){
  if(!a.goal)return false;let mask=occupiedByPeople(a,nav,people);
- for(let p of safeAnchors(a,nav,mask,people)){let path=routePoints(nav,p,a.goal,mask);if(path!==null){installRoute(a,p,path);a.yielding=false;return true}}
+ for(let p of safeAnchors(a,nav,mask,people)){if(p.door&&mask[nav[p.door]?.inner.index])continue;let path=routePoints(nav,p,a.goal,mask);if(path!==null){installRoute(a,p,path);a.yielding=false;a.yieldFor=null;return true}}
  return false
 }
-// When two people meet head-on, the later agent gives way. Search backwards
-// and sideways through reachable aisle cells for a passing place, retaining the goal.
+// Only people actually serving, fitting or using the WC must keep their place.
+function fixedOccupant(a){
+ if(a.yielding)return false;
+ if(a.employee)return !a.path.length&&(String(a.zone||'').startsWith('cash:')||a.wcState==='inside'||a.fitPhase==='clean');
+ return !a.path.length&&['cash','fit','drop'].includes(a.state)
+}
+function priorityOf(a){
+ return (a.exiting||a.zone==='Wyjście'?50:a.state==='fit-out'||a.wcState==='leaving'?40:String(a.zone||'').startsWith('cash:')||a.state==='cash'||a.state==='fit'?20:0)+(a.blockedFor||0)*2
+}
+function holdFor(a,b,anchor,path){installRoute(a,anchor,path);a.yielding=true;a.yieldFor=b;a.yieldUntil=motionClock+1.6;a.yieldFrom={...b.pos};a.blockedFor=0;a.retryAt=motionClock+.4;return true}
 function yieldAgent(a,b,nav,people){
- if(!b||!b.path.length||a.serial<b.serial||a.yielding||a.pos.door)return false;
+ if(!b||a.yielding||fixedOccupant(a)||!a.goal)return false;
  let mask=occupiedByPeople(a,nav,people),anchors=safeAnchors(a,nav,mask,people);if(!anchors.length)return false;
- let start=anchors[0],prev=new Int32Array(nav.n);prev.fill(-1);let q=new Int32Array(nav.n),head=0,tail=0;q[tail++]=start.index;prev[start.index]=start.index;
- let forward=b.path.slice(0,16),best=null,score=-Infinity;
- while(head<tail&&head<1200){let idx=q[head++],p=nav.point(idx),distance=Math.hypot(p.x-a.pos.x,p.y-a.pos.y);if(distance>85)continue;
-  if(distance>=12){let clearance=Math.min(Math.hypot(p.x-b.pos.x,p.y-b.pos.y),...forward.map(q=>Math.hypot(p.x-q.x,p.y-q.y))),sc=clearance-distance*.25;if(clearance>=personGap(a,b)+3&&sc>score){best=idx;score=sc}}
+ // Step into an exterior waiting bay if an arriving person meets someone leaving.
+ let outside=anchors.find(p=>p.door);
+ if(outside){
+  let portal=nav[outside.door],o=portal.outer,dx=o.x-portal.inner.x,dy=o.y-portal.inner.y,hor=Math.abs(dx)<Math.abs(dy);
+  for(let offset of [16,-16,28,-28]){let p={x:o.x+(hor?offset:0),y:o.y+(hor?0:offset),door:outside.door};if(freePersonPoint(p,bodyRadius(a),a,false,people)&&!segmentBlock({...a,pos:outside},p,people.filter(x=>x!==a)).blocker&&Math.hypot(p.x-b.pos.x,p.y-b.pos.y)>personGap(a,b)+5)return holdFor(a,b,outside,[p])}
+ }
+ let start=anchors.find(p=>!p.door);if(!start)return false;
+ let prev=new Int32Array(nav.n);prev.fill(-1);let q=new Int32Array(nav.n),head=0,tail=0;q[tail++]=start.index;prev[start.index]=start.index;
+ let forward=b.path.slice(0,28),best=null,score=-Infinity;
+ while(head<tail&&head<1800){let idx=q[head++],p=nav.point(idx),distance=Math.hypot(p.x-a.pos.x,p.y-a.pos.y);if(distance>110)continue;
+  if(distance>=10){let clearance=Math.min(Math.hypot(p.x-b.pos.x,p.y-b.pos.y),...forward.map(q=>Math.hypot(p.x-q.x,p.y-q.y))),sc=Math.min(35,clearance)-distance*.34;
+   // Do not retreat into cabins, WC, or dedicated service positions.
+   let forbidden=nav.geo.cabins.some(c=>nav.inRect(p,c.fixture))||nav.geo.toilet&&nav.inRect(p,nav.geo.toilet.bounds)||nav.stations.some(c=>[c.worker,c.customer].some(q=>q&&Math.hypot(p.x-q.x,p.y-q.y)<personGap(a,b)))||nav.drop&&Math.hypot(p.x-nav.drop.x,p.y-nav.drop.y)<12||[nav.main,nav.staff].some(d=>d&&Math.hypot(p.x-d.inner.x,p.y-d.inner.y)<18);
+   if(!forbidden&&clearance>=personGap(a,b)+2&&sc>score){best=idx;score=sc}
+  }
   for(let n of nav.neighbors(idx))if(prev[n]===-1&&!mask[n]){prev[n]=idx;q[tail++]=n}
  }
- if(best==null)return false;let path=[];for(let idx=best;idx!==start.index;idx=prev[idx])path.push(nav.point(idx));installRoute(a,start,path.reverse());a.yielding=true;a.yieldUntil=motionClock+.6;a.blockedFor=0;return true
+ if(best==null)return false;let path=[];for(let idx=best;idx!==start.index;idx=prev[idx])path.push(nav.point(idx));return holdFor(a,b,start,path.reverse())
+}
+function tryResolveBlock(a,b,nav,people){
+ if(!b)return false;
+ // Prefer moving a stationary discretionary obstacle, or the lower-priority traveller.
+ let choices=!b.path.length||priorityOf(b)<priorityOf(a)||priorityOf(b)===priorityOf(a)&&b.serial>a.serial?[[b,a],[a,b]]:[[a,b],[b,a]];
+ for(let [loser,winner] of choices)if(yieldAgent(loser,winner,nav,people))return true;
+ return false
 }
 function alternateRoamGoal(a,nav){
  // Service, queue, doorway and WC reservations remain fixed. Only discretionary
@@ -1002,17 +1034,34 @@ function alternateRoamGoal(a,nav){
  let zone=key?.startsWith('d')?(['Strefa Damska','Strefa Męska','Strefa Dziecięca','Strefa Dziecięca','Strefa Dziecięca'][+key.slice(1)]):({z1:'Strefa Kas',z2:'Strefa Przymierzalni',z3:'Magazyn',z4:'Przerwa'}[key]);
  return zone?randomAgentPoint(zone,nav,a):null
 }
+
 function moveCrowd(dt,nav,people=allAgents()){
- motionClock+=dt;let budget=3;
- // Longer-waiting agents get priority; physical collision checks still protect
- // every other agent, including those already moved this frame.
- let order=people.slice().sort((a,b)=>b.blockedFor-a.blockedFor||a.serial-b.serial);
+ motionClock+=dt;let budget=6;
+ let order=people.slice().sort((a,b)=>priorityOf(b)-priorityOf(a)||a.serial-b.serial);
  for(let a of order){
-  if(a.yielding&&!a.path.length){if(motionClock>=a.yieldUntil&&motionClock>=a.retryAt&&budget>0){budget--;a.retryAt=motionClock+.55;if(rerouteAgent(a,nav,people))a.blockedFor=0}continue}
+  if(a.yielding&&!a.path.length){
+   let b=a.yieldFor,passed=!b||!people.includes(b)||Math.hypot(b.pos.x-a.yieldFrom.x,b.pos.y-a.yieldFrom.y)>24||!b.path.length;
+   if(motionClock>=a.yieldUntil&&motionClock>=a.retryAt&&budget>0&&(passed||motionClock-a.yieldUntil>3)){
+    budget--;a.retryAt=motionClock+.55;if(rerouteAgent(a,nav,people)){a.blockedFor=0;a.lastProgress=motionClock}
+   }continue
+  }
   if(!a.path.length){a.blockedFor=0;continue}
   let result=stepAgent(a,dt*(a.employee?180:85),people);
-  if(result.blocker){a.blockedFor+=dt;if(a.blockedFor>=.3&&motionClock>=a.retryAt&&budget>0){budget--;a.retryAt=motionClock+.55;if(rerouteAgent(a,nav,people)){a.blockedFor=0}else if(a.blockedFor>=3&&result.blocker&&!result.blocker.path.length){let p=alternateRoamGoal(a,nav);if(p){let old=a.goal;a.goal=p;if(rerouteAgent(a,nav,people))a.blockedFor=0;else a.goal=old}}else if(a.blockedFor>=.65)yieldAgent(a,result.blocker,nav,people)}}
-  else a.blockedFor=0
+  if(result.moved>1)a.lastProgress=motionClock;
+  if(result.blocker){
+   a.blockedFor+=dt;
+   if(a.blockedFor>=.25&&motionClock>=a.retryAt&&budget>0){
+    budget--;a.retryAt=motionClock+.45;
+    if(a.yielding){
+     // A retreat may itself be obstructed: resume planning instead of getting trapped.
+     if(a.blockedFor>1.5){a.yielding=false;a.yieldFor=null;if(!rerouteAgent(a,nav,people))tryResolveBlock(a,result.blocker,nav,people)}
+    }else if(a.blockedFor>=.8&&tryResolveBlock(a,result.blocker,nav,people)){
+     // Do not immediately undo an agreed passing manoeuvre.
+    }else if(rerouteAgent(a,nav,people)){
+     // Keep the waiting age until the agent makes actual progress.
+    }else if(a.blockedFor>=3){let p=alternateRoamGoal(a,nav);if(p){let old=a.goal;a.goal=p;if(rerouteAgent(a,nav,people))a.blockedFor=0;else a.goal=old}}
+   }
+  }else if(result.moved>1||!a.path.length)a.blockedFor=0
  }
 }
 function agentFrame(now){if(!game||!agentPlan||agentGame!==game||agentPlan!==document.querySelector('.main svg.plan')){rafRunning=false;lastAgentFrame=0;return}let dt=lastAgentFrame?Math.min(.1,(now-lastAgentFrame)/1000):0;lastAgentFrame=now;if(!game.paused&&!U().pendingDayEnd&&!document.hidden&&dt>0){moveCrowd(dt,agentNav);for(let [id,a] of customerNodes)if(a.exiting&&arrivedAgent(a)&&a.pos.door==='main'){a.el.remove();customerNodes.delete(id)}for(let [id,a] of agentNodes)if(a.zone==='Wyjście'&&arrivedAgent(a)&&a.pos.door==='staff'){a.el.remove();agentNodes.delete(id)}}if(typeof requestAnimationFrame==='function')requestAnimationFrame(agentFrame);else rafRunning=false}
@@ -1025,9 +1074,9 @@ function goAgent(a,p,nav){if(!p)return false;if(sameTarget(a,p))return true;if(s
 function arrivedAgent(a){return !a.path.length&&!a.yielding}
 function queueSpots(nav,key,target,count,exclude=()=>false){
  if(!target||!count)return [];
- let distance=p=>(p.x-target.x)**2+(p.y-target.y)**2,pool=(nav.regions[key]||[]).map(nav.point).filter(p=>!exclude(p)).sort((a,b)=>distance(a)-distance(b)||a.index-b.index),out=[];
+ let clearDoor=p=>![nav.main,nav.staff].some(d=>d&&Math.hypot(p.x-d.inner.x,p.y-d.inner.y)<26)&&!nav.geo.doors.some(d=>['inside','open'].includes(d.kind)&&Math.hypot(p.x-d.x,p.y-d.y)<24),distance=p=>(p.x-target.x)**2+(p.y-target.y)**2,pool=(nav.regions[key]||[]).map(nav.point).filter(p=>!exclude(p)&&clearDoor(p)).sort((a,b)=>distance(a)-distance(b)||a.index-b.index),out=[];
  for(let p of pool){if(out.every(q=>Math.hypot(q.x-p.x,q.y-p.y)>=12)){out.push(p);if(out.length>=count)break}}
- if(out.length<count&&key!=='z4'){let extra=['d0','d1','d2','d3','d4'].flatMap(k=>nav.regions[k]).map(nav.point).sort((a,b)=>distance(a)-distance(b));for(let p of extra){if(out.every(q=>Math.hypot(q.x-p.x,q.y-p.y)>=12)){out.push(p);if(out.length>=count)break}}}
+ if(out.length<count&&key!=='z4'){let extra=['d0','d1','d2','d3','d4'].flatMap(k=>nav.regions[k]).map(nav.point).filter(clearDoor).sort((a,b)=>distance(a)-distance(b));for(let p of extra){if(out.every(q=>Math.hypot(q.x-p.x,q.y-p.y)>=12)){out.push(p);if(out.length>=count)break}}}
  return out
 }
 function assignVisualCash(nav,t,people,opener){
@@ -1080,6 +1129,7 @@ function updateCustomers(g,nav,t){
  for(let a of customerNodes.values()){
   if(a.exiting)continue;
   if((a.state==='cash-wait'||a.state==='fit-wait')&&t-a.waitSince>=35*60000){customerExit(a,t,nav);continue}
+  if(a.state==='browse'&&arrivedAgent(a)&&a.pos.door){goAgent(a,randomAgentPoint('Salon',nav,a),nav);continue}
   if(a.state==='browse'&&arrivedAgent(a)&&t>=a.next){
    let roll=visualRandom();if(roll<.22&&nav.cabins.length&&!a.tried){a.tried=true;customerState(a,'fit-wait',t)}
    else if(roll<.65||U().queue>0)customerState(a,'cash-wait',t);else if(roll<.83)customerBrowse(a,t,nav);else customerExit(a,t,nav)
