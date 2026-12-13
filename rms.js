@@ -2,7 +2,7 @@
 'use strict';
 const R=['Kierownik Sklepu','Kierownik Zmiany','Sprzedawca+','Sprzedawca','Wsparcie Sklepu'];
 const Z=['Strefa Kas','Strefa Przymierzalni','Strefa Damska','Strefa Męska','Strefa Dziecięca','Magazyn','Salon'];
-const T=['Kasa Wsparcie 2','Kasa Wsparcie 3','Kasa Wsparcie 4','Wsparcie Przymierzalni','Wykładanie dostawy','Towarowanie z magazynu','Sprzątanie','Porządkowanie ekspozycji','Przyjmowanie dostawy','Metkowanie','Inwentaryzacja','Szkolenie','Reorganizacja','Przecena','Usuwanie oznaczeń promocyjnych','Kontrola cen','Klipsowanie towaru','Odklipsowanie towaru','Opróżnianie przymierzalni','Kontrola stanów magazynowych','Przygotowanie transferu','Zmiana ekspozycji','Stylizacja manekinów','Obsługa reklamacji','Szkolenie pracownika'];
+const T=['Kasa Wsparcie 2','Kasa Wsparcie 3','Kasa Wsparcie 4','Wsparcie Przymierzalni','Wykładanie dostawy','Towarowanie z magazynu','Sprzątanie','Porządkowanie ekspozycji','Przyjmowanie dostawy','Metkowanie','Inwentaryzacja','Szkolenie','Reorganizacja','Przecena','Usuwanie oznaczeń promocyjnych','Kontrola cen','Klipsowanie towaru','Odklipsowanie towaru','Opróżnianie przymierzalni','Kontrola stanów magazynowych','Przygotowanie transferu','Zmiana ekspozycji','Stylizacja manekinów','Obsługa reklamacji','Szkolenie pracownika','Liczenie gotówki'];
 const colors=['Biały','Czarny','Szary','Grafitowy','Beżowy','Brązowy','Granatowy','Niebieski','Błękitny','Turkusowy','Zielony','Oliwkowy','Miętowy','Żółty','Pomarańczowy','Czerwony','Bordowy','Różowy','Fioletowy','Lawendowy'];
 const types=['Koszulka','Bluza','Spodnie','Koszula','Sweter','Kurtka','Krótkie spodenki','Odzież kąpielowa','Czapka','Szal','Buty','Klapki','Bluzka na ramiączkach','T-shirt oversize','Polo','Longsleeve','Bluzka','Top','Golf','Kardigan','Bluza z kapturem','Bluza rozpinana','Jeansy','Spodnie dresowe','Legginsy','Spodnie cargo','Chinosy','Spodnie materiałowe','Spódnica','Sukienka','Sukienka letnia','Marynarka','Kamizelka','Płaszcz','Kurtka jeansowa','Kurtka zimowa','Kurtka przeciwdeszczowa','Kurtka pikowana','Piżama','Szlafrok','Majtki','Bokserki','Biustonosz','Skarpetki','Rajstopy','Body niemowlęce','Pajacyk','Śpioszki','Rampers','Kaftanik','Spodnie niemowlęce','Komplet niemowlęcy','Kąpielówki','Strój kąpielowy jednoczęściowy','Bikini','Czapka z daszkiem','Czapka zimowa','Kapelusz','Rękawiczki','Komin','Apaszka','Pasek','Torba','Torebka','Plecak','Nerka','Portfel','Okulary przeciwsłoneczne','Opaska do włosów','Gumki do włosów','Biżuteria','Parasol','Trampki','Sneakersy','Sandały','Botki','Kozaki','Kapcie','Buty zimowe','Śliniak','Kocyk niemowlęcy'];
 const prices=[18,42,49,32,39,85,25,24,12,16,70,19,17,22,25,24,25,16,37,42,45,46,54,38,26,52,48,46,30,45,37,79,38,110,65,112,65,78,32,43,9,12,24,5,12,15,22,16,19,13,16,34,18,29,25,15,14,20,13,15,13,16,39,38,45,24,16,18,8,5,14,19,53,64,43,75,95,21,89,8,25];
@@ -532,7 +532,7 @@ function checkPrices(count,t){let done=0;let keys=new Set();for(let p of Object.
 function priceErrors(){return new Set(Object.values(U().stock).filter(p=>p.floor>0&&Math.abs((p.labelPrice??p.price)-p.price)>.001).map(priceKey)).size}
 function createComplaint(t){let s=U(),sale=s.saleHistory.splice(s.saleHistory.length-1,1)[0];if(!sale)return false;let p=s.stock[sale.key];if(!p){s.saleHistory.push(sale);return false}s.extra.complaints.push({id:id(),time:t,key:sale.key,gross:sale.gross,cost:sale.cost,reason:'Wada produktu',done:false});note('Klient zgłosił reklamację: '+p.type+' · '+p.color+'.','Klienci');return true}
 function resolveComplaints(count,t){let done=0;for(let c of U().extra.complaints.filter(x=>!x.done)){if(!count)break;c.done=true;c.resolvedAt=t;ledger(t).revenue-=c.gross/100/1.23;U().satisfaction=clamp(U().satisfaction+.4,0,100);note('Rozpatrzono reklamację: zwrot '+money(c.gross/100)+' za wadliwy towar.','Klienci');count--;done++}return done}
-function specialTask(p,t){let a=assignment(p,t);return extraTasks.find(x=>a?.tasks?.includes(x))}
+function specialTask(p,t){let a=workAssignment(p,t);return extraTasks.find(x=>a?.tasks?.includes(x))}
 function extraTaskWork(t,workers){let s=U(),e=s.extra,groups={};for(let p of workers){let k=specialTask(p,t);if(k)(groups[k]??=[]).push(p)}
  let process=(name,key,rate,fn,remaining)=>{let staff=groups[name]||[];if(!staff.length)return;let n=extraCredit(key,staff.reduce((a,p)=>a+taskEfficiency(p,key)*rate/12,0));let done=fn(n);consumeExtra(key,done,remaining());if(done)for(let p of staff)trainTask(p,key)};
  process('Kontrola cen','pricecheck',12,n=>checkPrices(n,t),()=>priceErrors()>0);
@@ -547,7 +547,7 @@ function extraTaskWork(t,workers){let s=U(),e=s.extra,groups={};for(let p of wor
  let trainers=groups['Szkolenie pracownika']||[],all=present(t).filter(p=>assignment(p,t)?.zone!=='Przerwa');for(let mentor of trainers.filter(p=>p.skill>=60)){let trainee=trainers.filter(p=>p.id!==mentor.id&&p.skill<mentor.skill).sort((a,b)=>a.skill-b.skill)[0];if(!trainee)continue;trainee.skill=clamp(trainee.skill+.08*taskEfficiency(mentor,'training'),0,100);let k=Object.keys(skillLabels).filter(k=>mentor.specializations[k]>trainee.specializations[k]).sort((a,b)=>trainee.specializations[a]-trainee.specializations[b])[0];if(k)trainee.specializations[k]=clamp(trainee.specializations[k]+.12*taskEfficiency(mentor,'training'),0,100);trainTask(mentor,'training')}
 }
 function extraDaily(){let e=U().extra;e.display=Math.max(0,e.display-2);e.mannequins=Math.max(0,e.mannequins-3)}
-function extraWorkPanel(){let s=U(),e=s.extra;return '<div class="section"><h3>Zadania operacyjne</h3><p>Przymierzalnie: <strong>'+fittingUnits()+' szt.</strong> do odłożenia · modele z błędną ceną: '+priceErrors()+' · ekspozycja: '+num(e.display)+'% · manekiny: '+num(e.mannequins)+'%</p><p>Otwarte transfery: '+e.transfers.filter(x=>!x.done).length+' · reklamacje: '+e.complaints.filter(x=>!x.done).length+'</p><p class="muted">Szkolenie pracownika: przydziel to zadanie jednocześnie mentorowi (doświadczenie min. 60%) i uczącej się osobie. Pracownik wykonuje jedno zadanie specjalne w danej chwili.</p></div>'}
+function extraWorkPanel(){let s=U(),e=s.extra;return '<div class="section"><h3>Zadania operacyjne</h3><p>Przymierzalnie: <strong>'+fittingUnits()+' szt.</strong> do odłożenia · modele z błędną ceną: '+priceErrors()+' · ekspozycja: '+num(e.display)+'% · manekiny: '+num(e.mannequins)+'%</p><p>Otwarte transfery: '+e.transfers.filter(x=>!x.done).length+' · reklamacje: '+e.complaints.filter(x=>!x.done).length+'</p><p class="muted">Szkolenie pracownika: przydziel to zadanie jednocześnie mentorowi (doświadczenie min. 60%) i uczącej się osobie. Pracownik wykonuje jedno zadanie w danej chwili i przechodzi do następnego po zakończeniu. Wsparcie stref ma pierwszeństwo.</p></div>'}
 function transferPanel(){let e=U().extra,available=Object.values(U().stock).filter(p=>transferAvailable(p)>transferOutstanding(p.key));return '<div class="section"><h3>Transfer towaru do innej placówki</h3>'+(available.length?'<label>Produkt '+sel('transfer-key',available.map(p=>[p.key,p.type+' · '+p.color+' · '+p.size+' ('+(transferAvailable(p)-transferOutstanding(p.key))+' szt.)']),available[0].key)+'</label> <label>Ilość '+input('transfer-qty',1,'number','min="1" step="1"')+'</label> <label>Placówka docelowa '+input('transfer-destination','Sklep sieci','text','maxlength="80"')+'</label> '+bt('Zaplanuj transfer','transfer-create'):'<p class="muted">Brak wolnego, ometkowanego towaru magazynowego.</p>')+table(['Produkt','Cel','Przygotowano / razem','Status'],e.transfers.slice(-30).reverse().map(x=>[esc(U().stock[x.key]?.type||x.key),esc(x.destination),x.sent+' / '+x.qty,x.done?'Wysłany':'Oczekuje']))+'<p class="muted">Transfer nie jest sprzedażą. Odklej/usuń klipsy zadaniem Odklipsowanie towaru, a następnie przydziel Przygotowanie transferu. Towar znika ze stanu po przygotowaniu.</p></div>'}
 function complaintsPanel(){let e=U().extra;return '<div class="section"><h3>Reklamacje</h3>'+table(['Data','Produkt','Powód','Kwota','Status'],e.complaints.slice(-40).reverse().map(x=>[isoDay(x.time),esc(U().stock[x.key]?.type||x.key),esc(x.reason),money(x.gross/100),x.done?'Rozpatrzona':'Oczekuje']))+'</div>'}
 function promoPrepReminder(t){for(let p of U().promotions){let state=promoStatus(p,t);if(p.work.prepReminder||state!=='Zaplanowana'&&state!=='Aktywna'||dayStart(t)<p.start-2*DAY||promoWorkStatus(p,t).ready)continue;p.work.prepReminder=true;note('Przygotuj salon i produkty na przecenę: '+p.name+' (start '+isoDay(p.start)+'). Przydziel zadanie Przecena.','Organizacja Dnia')}}
@@ -610,16 +610,102 @@ function deliveryProgressPanel(){let s=U(),pending=s.deliveryBatches.filter(x=>!
 function deliveryPlanPanel(){let opts=deliveryOptions(),s=U();return '<div class="section"><h3>Najbliższe terminy dostaw</h3>'+(opts.length?table(['Data','Zamówiono','Kartony (plan)','Status'],opts.map(t=>{let n=scheduledDeliveryUnits(t);return [esc(dateLabel(t)),num(n)+' szt.',Math.ceil(n/30),n?'Zaplanowana':'Brak zamówienia']})):'<p class="muted">Brak dostępnych terminów w ciągu 7 dni.</p>')+'<p class="muted">Pominięcie stałego terminu: −2 pkt audytu na 90 dni (maks. −20 pkt). Zamówienia najpóźniej dzień przed dostawą.</p></div>'}
 
 
-function initSupport(s){s.support??={date:null,cash:[],fitting:null,cover:null,stagnant:0,low:0,grew:false,lastCall:null,cashCredit:0,fittingCredit:0,events:[]};s.support.events??=[]}
+function initSupport(s){s.support??={date:null,cash:[],fitting:null,cover:null,stagnant:0,low:0,grew:false,lastCall:null,cashCredit:0,fittingCredit:0,events:[]};s.support.events??=[];s.taskFlow??={date:null,workers:{},counts:[]};s.taskFlow.counts??=[];s.taskFlow.workers??={}}
 function resetSupport(t){let x=U().support;Object.assign(x,{date:isoDay(t),cash:[],fitting:null,cover:null,stagnant:0,low:0,grew:false,lastCall:null,cashCredit:0,fittingCredit:0});return x}
-function supportRank(p,t){let a=assignment(p,t);if(!a||a.zone==='Przerwa'||a.zone==='Strefa Kas')return Infinity;let ranks=(a.tasks||[]).map(x=>/^Kasa Wsparcie (\d+)$/.exec(x)).filter(Boolean).map(m=>Number(m[1])).filter(n=>n>=2&&n<=game.cash);return ranks.length?Math.min(...ranks):Infinity}
+
+const CASH_COUNT='Liczenie gotówki',simpleTaskMinutes={'Sprzątanie':20,'Porządkowanie ekspozycji':20,'Szkolenie pracownika':30};
+let executionSnapshot=null;
+function taskKey(a){return a?JSON.stringify([a.a,a.b,a.zone,a.tasks||[]]):''}
+function flowRecord(p,t,a=assignment(p,t),create=false){
+ let f=U().taskFlow;if(f.date!==isoDay(t)){if(!create)return null;f.date=isoDay(t);f.workers={}}
+ let key=taskKey(a),r=f.workers[p.id];if(r?.key!==key){if(!create)return null;r=f.workers[p.id]={key,active:null,minutes:{},counted:[],countProgress:0,countSlot:null}}
+ return r
+}
+function countAssignment(p,t,a=assignment(p,t)){return p.role<3&&a?.zone==='Strefa Kas'&&a.tasks?.includes(CASH_COUNT)}
+function isMainCash(p,t){let a=assignment(p,t);return a?.zone==='Strefa Kas'&&!countAssignment(p,t,a)}
+function canonicalTask(x){return x==='Inwentaryzacja'?'Kontrola stanów magazynowych':x==='Szkolenie'?'Szkolenie pracownika':x}
+function allowedDepartments(zone){return zone==='Strefa Damska'?[0]:zone==='Strefa Męska'?[1]:zone==='Strefa Dziecięca'?[2,3,4]:[0,1,2,3,4]}
+function replenishmentAvailable(zone){
+ let stock=Object.values(U().stock),use=Array.from({length:5},()=>({garment:0,accessory:0,shoe:0})),allowed=allowedDepartments(zone);
+ for(let p of stock)use[p.dep][furnitureCategory(p)]+=p.floor+(p.fitting||0);
+ return stock.some(p=>allowed.includes(p.dep)&&p.back-(p.untagged||0)-transferOutstanding(p.key)>0&&p.floor<16&&use[p.dep][furnitureCategory(p)]<furnitureCapacity(p))
+}
+function taskAvailable(task,p,t,a,r){
+ let s=U(),e=s.extra,stock=()=>Object.values(s.stock),pending=()=>e.transfers.filter(x=>!x.done);
+ switch(task){
+ case CASH_COUNT:return countAssignment(p,t,a)&&(r?.counted?.length||0)<game.cash;
+ case 'Przyjmowanie dostawy':return s.deliveryBatches.some(b=>!b.complete&&batchRemaining(b)>0&&warehouseCapacity()-stock().reduce((n,p)=>n+p.back,0)>=Math.min(30,batchRemaining(b)));
+ case 'Metkowanie':return untaggedUnits()>0;
+ case 'Wykładanie dostawy':case 'Towarowanie z magazynu':return replenishmentAvailable(a.zone);
+ case 'Reorganizacja':return !!s.reorg;
+ case 'Przecena':return promoWorkCandidates(t).length>0;
+ case 'Usuwanie oznaczeń promocyjnych':return promoWorkCandidates(t,true).length>0;
+ case 'Kontrola cen':return priceErrors()>0;
+ case 'Klipsowanie towaru':return stock().some(p=>p.floor>p.floorClipped||transferAvailable(p)>p.backClipped);
+ case 'Odklipsowanie towaru':return pending().some(x=>{let p=s.stock[x.key];return p&&p.backClipped>0&&Math.min(x.qty-x.sent,transferAvailable(p))>Math.max(0,transferAvailable(p)-p.backClipped)});
+ case 'Przygotowanie transferu':return pending().some(x=>{let p=s.stock[x.key];return p&&transferAvailable(p)>p.backClipped});
+ case 'Opróżnianie przymierzalni':return fittingUnits()>0;
+ case 'Kontrola stanów magazynowych':return stock().some(p=>p.countedAt!==dayStart(t));
+ case 'Obsługa reklamacji':return e.complaints.some(x=>!x.done);
+ case 'Zmiana ekspozycji':return e.display<100-1e-8;
+ case 'Stylizacja manekinów':return e.mannequins<100-1e-8;
+ case 'Szkolenie pracownika':return (r?.minutes?.[task]||0)<simpleTaskMinutes[task]&&present(t).some(q=>q.id!==p.id&&(p.skill>=60&&q.skill<p.skill||q.skill>=60&&q.skill>p.skill)&&assignment(q,t)?.tasks?.some(x=>canonicalTask(x)===task));
+ default:return task in simpleTaskMinutes&&(r?.minutes?.[task]||0)<simpleTaskMinutes[task]
+ }
+}
+function selectOrdinaryTask(p,t,a,r){
+ let tasks=[...new Set((a.tasks||[]).map(canonicalTask))].filter(x=>!x.startsWith('Kasa Wsparcie')&&x!=='Wsparcie Przymierzalni');
+ // Keep working on the current task until done or no longer executable.
+ if(r?.active&&tasks.includes(r.active)&&taskAvailable(r.active,p,t,a,r))return r.active;
+ return tasks.find(x=>taskAvailable(x,p,t,a,r))||null
+}
+function rawWorkAssignment(p,t,create=false){
+ let a=assignment(p,t),x=U().support;if(!a||a.zone==='Przerwa')return a;
+ let sh=todayShift(p,t),m=minutes(t);if(!sh||m<sh.a||m>=sh.b||!contractValid(p,t)||absenceAt(p,t))return a;
+ if(isOpen(t)&&x?.date===isoDay(t)&&x.cash.includes(p.id)&&Number.isFinite(supportRank(p,t)))return {...a,zone:'Strefa Kas',tasks:[],temporary:'Kasa Wsparcie '+supportRank(p,t),cashier:true};
+ if(isOpen(t)&&x?.date===isoDay(t)&&x.fitting===p.id&&a.tasks?.includes('Wsparcie Przymierzalni'))return {...a,zone:'Strefa Przymierzalni',tasks:[],temporary:'Wsparcie Przymierzalni',fittingService:true};
+ if(isOpen(t)&&isMainCash(p,t))return {...a,tasks:[],cashier:true};
+ let r=flowRecord(p,t,a,create),task=selectOrdinaryTask(p,t,a,r);
+ if(create)r.active=task;
+ return {...a,tasks:task?[task]:[],activeTask:task,cashier:false,fittingService:a.zone==='Strefa Przymierzalni'&&!task,counting:task===CASH_COUNT};
+}
+function workAssignment(p,t=game.now){
+ if(executionSnapshot?.game===game&&executionSnapshot.time===t&&executionSnapshot.people.has(p.id))return executionSnapshot.people.get(p.id);
+ return rawWorkAssignment(p,t)
+}
+function cashierSlots(t,people=present(t)){
+ let usable=Math.max(0,game.cash-((U().effects['Awaria terminala']||0)>t?1:0));
+ return new Map(people.filter(p=>workAssignment(p,t)?.cashier).sort((a,b)=>Number(!!workAssignment(a,t)?.temporary)-Number(!!workAssignment(b,t)?.temporary)||a.name.localeCompare(b.name,'pl')||String(a.id).localeCompare(String(b.id))).slice(0,usable).map((p,i)=>[p.id,i]))
+}
+function countSlots(t,people=present(t),create=false){
+ let occupied=new Set(cashierSlots(t,people).values()),out=new Map(),counting=people.filter(p=>workAssignment(p,t)?.counting).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
+ for(let p of counting){let r=flowRecord(p,t,assignment(p,t),create),slot=Array.from({length:game.cash},(_,i)=>i).find(i=>!r?.counted?.includes(i));if(slot===undefined||occupied.has(slot))continue;occupied.add(slot);out.set(p.id,slot)}
+ return out
+}
+function runCashCounting(t,people){
+ let slots=countSlots(t,people,true),f=U().taskFlow;
+ for(let p of people){let a=workAssignment(p,t);if(!a?.counting)continue;let r=flowRecord(p,t,assignment(p,t),true),slot=slots.get(p.id);if(slot===undefined)continue;
+  if(r.countSlot!==slot){r.countSlot=slot;r.countProgress=0}
+  // Count only after reaching the register if the live plan is available.
+  let visual=agentGame===game&&agentNav&&agentNodes.get(p.id),point=agentNav?.stations[slot]?.worker;
+  if(visual&&point&&(!arrivedAgent(visual)||visual.pos.index!==point.index))continue;
+  r.countProgress+=5;trainTask(p,'cash');if(r.countProgress>=10){r.counted.push(slot);r.countProgress=0;r.countSlot=null;f.counts.push({time:t,id:p.id,name:p.name,register:slot+1});if(f.counts.length>200)f.counts.shift();if(r.counted.length===game.cash)note('Zakończono liczenie gotówki we wszystkich kasach – '+p.name+'.','Organizacja Dnia')}
+ }
+}
+function advanceSimpleTasks(t,people){
+ for(let p of people){let task=workAssignment(p,t)?.activeTask;if(!(task in simpleTaskMinutes))continue;let r=flowRecord(p,t,assignment(p,t),true);
+  if(task==='Szkolenie pracownika'&&!people.some(q=>q.id!==p.id&&workAssignment(q,t)?.activeTask===task&&(q.skill>=60&&q.skill>p.skill||p.skill>=60&&p.skill>q.skill)))continue;
+  r.minutes[task]=(r.minutes[task]||0)+5;
+ }
+}
+function supportRank(p,t){let a=assignment(p,t);if(!a||a.zone==='Przerwa'||isMainCash(p,t))return Infinity;let ranks=(a.tasks||[]).map(x=>/^Kasa Wsparcie (\d+)$/.exec(x)).filter(Boolean).map(m=>Number(m[1])).filter(n=>n>=2&&n<=game.cash);return ranks.length?Math.min(...ranks):Infinity}
 function supportEvent(t,p,action,reason){let x=U().support;x.events.push({time:t,id:p.id,name:p.name,action,reason});if(x.events.length>80)x.events.splice(0,x.events.length-80)}
 function supportDecision(t,people=present(t)){
  let s=U(),x=s.support;let beforeCash=x.date===isoDay(t)?x.cash.slice():[],beforeFit=x.date===isoDay(t)?x.fitting:null;
  if(x.date!==isoDay(t))resetSupport(t);
  let available=people.filter(p=>assignment(p,t)?.zone!=='Przerwa'),byId=new Map(available.map(p=>[p.id,p]));
  if(!isOpen(t)){resetSupport(t);return x}
- let limit=Math.max(0,game.cash-((s.effects['Awaria terminala']||0)>t?1:0)),main=available.filter(p=>assignment(p,t)?.zone==='Strefa Kas').slice(0,limit),mainIds=new Set(main.map(p=>p.id));
+ let limit=Math.max(0,game.cash-((s.effects['Awaria terminala']||0)>t?1:0)),main=available.filter(p=>isMainCash(p,t)).slice(0,limit),mainIds=new Set(main.map(p=>p.id));
  let candidates=available.filter(p=>Number.isFinite(supportRank(p,t))).sort((a,b)=>supportRank(a,t)-supportRank(b,t)||a.name.localeCompare(b.name,'pl')||String(a.id).localeCompare(String(b.id)));
  let maxSupport=Math.max(0,limit-main.length),seen=new Set(),ranks=new Set();
  x.cash=x.cash.filter(id=>{let p=byId.get(id),rank=p?supportRank(p,t):Infinity;if(!p||!Number.isFinite(rank)||seen.has(id)||ranks.has(rank))return false;seen.add(id);ranks.add(rank);return true}).sort((a,b)=>supportRank(byId.get(a),t)-supportRank(byId.get(b),t)).slice(0,maxSupport);
@@ -636,35 +722,27 @@ function supportDecision(t,people=present(t)){
  let cashIds=new Set([...mainIds,...x.cash]),fitMain=available.filter(p=>!cashIds.has(p.id)&&assignment(p,t)?.zone==='Strefa Przymierzalni'),fitPool=available.filter(p=>!cashIds.has(p.id)&&assignment(p,t)?.zone!=='Strefa Przymierzalni'&&assignment(p,t)?.tasks?.includes('Wsparcie Przymierzalni')).sort((a,b)=>a.name.localeCompare(b.name,'pl')||String(a.id).localeCompare(String(b.id)));
  let high=Math.max(8,game.fit*3),low=Math.max(2,game.fit),busy=s.customers>=Math.max(6,game.fit*2),pile=fittingUnits();
  if(x.fitting&&!fitPool.some(p=>p.id===x.fitting))x.fitting=null;
- if(x.fitting&&(!fitMain.length||pile<=low))x.fitting=null;
- if(!x.fitting&&fitMain.length&&busy&&pile>=high&&fitPool.length)x.fitting=fitPool[0].id;
+ if(x.fitting&&pile<=low)x.fitting=null;
+ if(!x.fitting&&busy&&pile>=high&&fitPool.length)x.fitting=fitPool[0].id;
  for(let id of x.cash.filter(id=>!beforeCash.includes(id)))supportEvent(t,byId.get(id),'Wezwanie do kas',id===x.cover?'Zastępstwo kasy głównej':'Kolejka');
  for(let id of beforeCash.filter(id=>!x.cash.includes(id))){let p=s.staff.find(p=>p.id===id);if(p)supportEvent(t,p,'Koniec wsparcia kas','Powrót do planu lub przerwa / koniec zmiany')}
  if(x.fitting!==beforeFit){if(beforeFit){let p=s.staff.find(p=>p.id===beforeFit);if(p)supportEvent(t,p,'Koniec wsparcia przymierzalni','Powrót do planu lub brak dostępności')}if(x.fitting)supportEvent(t,byId.get(x.fitting),'Wezwanie do przymierzalni','Duży ruch i zalegający towar')}
  return x
 }
-function workAssignment(p,t=game.now){
- let a=assignment(p,t),x=U().support;if(a?.zone==='Przerwa'||!isOpen(t))return a;
- let sh=todayShift(p,t),m=minutes(t);if(!sh||m<sh.a||m>=sh.b||!contractValid(p,t)||absenceAt(p,t))return a;
- if(x?.date===isoDay(t)&&x.cash.includes(p.id)&&Number.isFinite(supportRank(p,t)))return {...a,zone:'Strefa Kas',tasks:[],temporary:'Kasa Wsparcie '+supportRank(p,t)};
- if(x?.date===isoDay(t)&&x.fitting===p.id&&a?.tasks?.includes('Wsparcie Przymierzalni'))return {...a,zone:'Strefa Przymierzalni',tasks:[],temporary:'Wsparcie Przymierzalni'};
- if(a?.zone==='Strefa Kas'||a?.zone==='Strefa Przymierzalni')return {...a,tasks:[]};
- return a
-}
 function finishSupportTick(t,before,after){let x=U().support;if(x.date!==isoDay(t))return;x.grew=after>before;x.stagnant=after>=3&&after>=before?x.stagnant+1:0;x.low=after<=1?x.low+1:0}
 function fittingWork(t,workers){let x=U().support,pile=fittingUnits();if(!pile||!workers.length){x.fittingCredit=0;return 0}
  x.fittingCredit+=workers.reduce((n,p)=>n+taskEfficiency(p,'fitting')*36/12,0);let done=fittingReturn(Math.floor(x.fittingCredit));x.fittingCredit=fittingUnits()?Math.max(0,Math.min(1,x.fittingCredit-done)):0;return done
 }
-function supportStatusHTML(){let s=U(),x=s.support,people=present().filter(p=>assignment(p)?.zone!=='Przerwa'),live=isOpen(game.now)&&!s.pendingDayEnd,main=live?people.filter(p=>workAssignment(p)?.zone==='Strefa Kas'&&!workAssignment(p)?.temporary):[],cash=live?people.filter(p=>workAssignment(p)?.temporary?.startsWith('Kasa Wsparcie')):[],fit=live?people.filter(p=>workAssignment(p)?.temporary==='Wsparcie Przymierzalni'):[];
- return '<p>Oczekujący do kas: <strong>'+num(s.queue)+'</strong> · Obsada główna: '+(main.map(p=>esc(p.name)).join(', ')||'—')+'</p><p>Aktywne wsparcie kas: '+(cash.map(p=>esc(p.name)+' ('+esc(workAssignment(p).temporary)+(x.cover===p.id?' – zastępstwo kasy głównej':'')+')').join(', ')||'brak')+'</p><p>Towar w przymierzalniach: '+fittingUnits()+' szt. · Aktywne wsparcie: '+(fit.map(p=>esc(p.name)).join(', ')||'brak')+'</p>'+(x.events.length?'<details><summary>Ostatnie wezwania i powroty</summary>'+x.events.slice(-8).reverse().map(e=>'<p><small>'+isoDay(e.time)+' '+hm(minutes(e.time))+'</small> · '+esc(e.name)+' – '+esc(e.action)+' ('+esc(e.reason)+')</p>').join('')+'</details>':'')
+function supportStatusHTML(){let s=U(),x=s.support,people=present().filter(p=>assignment(p)?.zone!=='Przerwa'),live=isOpen(game.now)&&!s.pendingDayEnd,main=live?people.filter(p=>workAssignment(p)?.cashier&&!workAssignment(p)?.temporary):[],cash=live?people.filter(p=>workAssignment(p)?.temporary?.startsWith('Kasa Wsparcie')):[],fit=live?people.filter(p=>workAssignment(p)?.temporary==='Wsparcie Przymierzalni'):[];
+ return '<p>Oczekujący do kas: <strong>'+num(s.queue)+'</strong> · Obsada główna: '+(main.map(p=>esc(p.name)).join(', ')||'—')+'</p><p>Aktywne wsparcie kas: '+(cash.map(p=>esc(p.name)+' ('+esc(workAssignment(p).temporary)+(x.cover===p.id?' – zastępstwo kasy głównej':'')+')').join(', ')||'brak')+'</p><p>Towar w przymierzalniach: '+fittingUnits()+' szt. · Aktywne wsparcie: '+(fit.map(p=>esc(p.name)).join(', ')||'brak')+'</p><p><strong>Aktualne zadania:</strong></p>'+table(['Pracownik','Wykonuje teraz'],people.map(p=>{let a=workAssignment(p),r=flowRecord(p,game.now);return [esc(p.name),esc(a?.temporary||a?.activeTask||(a?.cashier?'Obsługa kasy':a?.zone||'Bez przydziału'))+(a?.counting?' · '+(r?.counted?.length||0)+' / '+game.cash+' kas':'')]}))+(x.events.length?'<details><summary>Ostatnie wezwania i powroty</summary>'+x.events.slice(-8).reverse().map(e=>'<p><small>'+isoDay(e.time)+' '+hm(minutes(e.time))+'</small> · '+esc(e.name)+' – '+esc(e.action)+' ('+esc(e.reason)+')</p>').join('')+'</details>':'')
 }
 function supportPanel(){return '<div class="section"><h3>Bieżące wsparcie stref</h3><div id="rms-support-live">'+supportStatusHTML()+'</div><p class="muted">Wsparcie działa tylko podczas otwarcia. Przerwa ma pierwszeństwo, następnie kasy, następnie przymierzalnie. Oddelegowanie nie zmienia zapisanego planu dnia.</p></div>'}
 
 function tick(t){
  let s=U(),m=minutes(t),l=ledger(t);if(m===0)daily(t);if(s.closed)return;if(s.orders.some(o=>!o.done&&!o.batchId&&o.qty>0&&dayStart(o.at)<=dayStart(t)))deliver(t);
- let ps=present(t);supportDecision(t,ps);let on=ps.filter(p=>workAssignment(p,t)?.zone!=='Przerwa'),cash=0,salesStaff=0,stockWorkers=[];let receivers=on.filter(p=>workAssignment(p,t)?.tasks?.includes('Przyjmowanie dostawy'));receiveDelivery(t,receivers);on=on.filter(p=>!receivers.includes(p));let taggers=on.filter(p=>workAssignment(p,t)?.tasks?.includes('Metkowanie'));tagStock(t,taggers);on=on.filter(p=>!taggers.includes(p));syncPromoWork(t);let cleaners=on.filter(p=>workAssignment(p,t)?.tasks?.includes('Usuwanie oznaczeń promocyjnych'));performPromoWork(t,cleaners,true);on=on.filter(p=>!cleaners.includes(p));let repricers=on.filter(p=>workAssignment(p,t)?.tasks?.includes('Przecena'));performPromoWork(t,repricers);on=on.filter(p=>!repricers.includes(p));let extra=on.filter(p=>specialTask(p,t));extraTaskWork(t,extra);on=on.filter(p=>!extra.includes(p));
+ let ps=present(t);supportDecision(t,ps);syncPromoWork(t);executionSnapshot={game,time:t,people:new Map(ps.map(p=>[p.id,rawWorkAssignment(p,t,true)]))};try{runCashCounting(t,ps);advanceSimpleTasks(t,ps);let on=ps.filter(p=>workAssignment(p,t)?.zone!=='Przerwa'),cash=0,salesStaff=0,stockWorkers=[];let receivers=on.filter(p=>workAssignment(p,t)?.tasks?.includes('Przyjmowanie dostawy'));receiveDelivery(t,receivers);on=on.filter(p=>!receivers.includes(p));let taggers=on.filter(p=>workAssignment(p,t)?.tasks?.includes('Metkowanie'));tagStock(t,taggers);on=on.filter(p=>!taggers.includes(p));syncPromoWork(t);let cleaners=on.filter(p=>workAssignment(p,t)?.tasks?.includes('Usuwanie oznaczeń promocyjnych'));performPromoWork(t,cleaners,true);on=on.filter(p=>!cleaners.includes(p));let repricers=on.filter(p=>workAssignment(p,t)?.tasks?.includes('Przecena'));performPromoWork(t,repricers);on=on.filter(p=>!repricers.includes(p));let extra=on.filter(p=>specialTask(p,t));extraTaskWork(t,extra);on=on.filter(p=>!extra.includes(p));
  for(let p of ps){ensureWorkerParams(p);p.energy=clamp(p.energy+(workAssignment(p,t)?.zone==='Przerwa'?1.5:-.35),0,100);p.hours+=1/12;l.hours+=1/12;s.hoursUsed[monthKey(t)]=(s.hoursUsed[monthKey(t)]||0)+1/12;if(p.role===4)l.payroll+=hourly(t)/12*(p.student&&age(p)<26?1:1.205)}
- for(let p of on){let a=workAssignment(p,t);if(a?.tasks?.includes('Reorganizacja')){if(s.reorg)trainTask(p,'layout')}else if(a?.zone==='Strefa Kas'){let limit=Math.max(0,game.cash-((s.effects['Awaria terminala']||0)>t?1:0)),rank=ps.filter(q=>workAssignment(q,t)?.zone==='Strefa Kas').sort((a,b)=>Number(!!workAssignment(a,t)?.temporary)-Number(!!workAssignment(b,t)?.temporary)).findIndex(q=>q.id===p.id);if(rank>=0&&rank<limit){cash+=taskEfficiency(p,'cash');trainTask(p,'cash')}}else if(a?.tasks?.some(x=>x==='Wykładanie dostawy'||x==='Towarowanie z magazynu')){stockWorkers.push({zone:a.zone,eff:taskEfficiency(p,'stock')});trainTask(p,'stock')}else if(a?.zone==='Magazyn'){}else if(a?.zone==='Strefa Przymierzalni'){trainTask(p,'fitting')}else if(a){salesStaff+=taskEfficiency(p,'service');trainTask(p,'service')}else if(p.skill>70)salesStaff+=.5*taskEfficiency(p,'service');p.skill=clamp(p.skill+.002,0,100)}
+ for(let p of on){let a=workAssignment(p,t);if(a?.tasks?.includes('Reorganizacja')){if(s.reorg)trainTask(p,'layout')}else if(a?.cashier){if(cashierSlots(t,ps).has(p.id)){cash+=taskEfficiency(p,'cash');trainTask(p,'cash')}}else if(a?.tasks?.some(x=>x==='Wykładanie dostawy'||x==='Towarowanie z magazynu')){stockWorkers.push({zone:a.zone,eff:taskEfficiency(p,'stock')});trainTask(p,'stock')}else if(a?.zone==='Magazyn'||a?.zone==='Strefa Kas'||a?.activeTask){}else if(a?.fittingService){trainTask(p,'fitting')}else if(a){salesStaff+=taskEfficiency(p,'service');trainTask(p,'service')}else if(p.skill>70)salesStaff+=.5*taskEfficiency(p,'service');p.skill=clamp(p.skill+.002,0,100)}
  if(s.reorg){let workers=on.filter(p=>workAssignment(p,t)?.tasks?.includes('Reorganizacja')).reduce((n,p)=>n+reorgEfficiency(p),0);s.reorg.remaining-=workers/12;if(s.reorg.remaining<=0){game.d=s.reorg.d;s.reorg=null;s.layoutChanges.push(t);let recent=s.layoutChanges.filter(x=>t-x<90*DAY).length;s.satisfaction=clamp(s.satisfaction-3*recent,0,100);s.reputation=clamp(s.reputation-recent,0,100);let el=document.querySelector('.main .section');if(el)el.innerHTML='<h3>Plan placówki</h3>'+plan(game,true);note('Zakończono reorganizację salonu.')}}let stock=Object.values(s.stock),totalFloor=stock.reduce((a,p)=>a+p.floor+(p.fitting||0),0),cap=salesCapacity(),deptUse=Array.from({length:5},(_,i)=>stock.filter(p=>p.dep===i).reduce((n,p)=>n+p.floor+(p.fitting||0),0));
 
  let globalFree=Math.max(0,cap-totalFloor),typeUse=Array.from({length:5},()=>({garment:0,accessory:0,shoe:0}));for(let p of stock)typeUse[p.dep][furnitureCategory(p)]+=p.floor+(p.fitting||0);
@@ -677,12 +755,12 @@ function tick(t){
  }
 
  if(!isOpen(t)){s.customers=0;s.queue=0;return}
- fittingWork(t,on.filter(p=>workAssignment(p,t)?.zone==='Strefa Przymierzalni'));
+ fittingWork(t,on.filter(p=>workAssignment(p,t)?.fittingService));
  promoSignIncidents(t);l.overhead+=game.area*.0125/3;
- let leaders=s.leaders[isoDay(t)]||[[],[]],hours=dayBounds(t),boundary=clamp((hours.a+hours.b)/2,780,900),leader=on.some(p=>p.role<3&&leaders[m<boundary?0:1].includes(p.id));let promos=activePromos(t),traffic=promotionTraffic(promos,stock);let demand=Math.max(0,Math.round(traffic*Math.sqrt(game.area)*(game.location==='Galeria handlowa'?1.25:1)*(m>=960&&m<=1140?1.25:.75)*(weekDay(t)===5?1.3:1)*(.35+Math.random()*.7)*(.6+s.reputation/100)*((s.effects['Nagły wzrost ruchu']||0)>t?1.5:1)/12));
+ let leaders=s.leaders[isoDay(t)]||[[],[]],hours=dayBounds(t),boundary=clamp((hours.a+hours.b)/2,780,900),leader=ps.some(p=>workAssignment(p,t)?.zone!=='Przerwa'&&p.role<3&&leaders[m<boundary?0:1].includes(p.id));let promos=activePromos(t),traffic=promotionTraffic(promos,stock);let demand=Math.max(0,Math.round(traffic*Math.sqrt(game.area)*(game.location==='Galeria handlowa'?1.25:1)*(m>=960&&m<=1140?1.25:.75)*(weekDay(t)===5?1.3:1)*(.35+Math.random()*.7)*(.6+s.reputation/100)*((s.effects['Nagły wzrost ruchu']||0)>t?1.5:1)/12));
  leaveInFitting(demand);s.visits+=demand;l.visits+=demand;s.customers=Math.max(0,Math.round(s.customers*.82+demand));let potential=Math.round(demand*(.2+Math.min(.22,salesStaff*.04)));
  let available=stock.filter(p=>p.floor>0),usableCash=Math.max(0,game.cash-((s.effects['Awaria terminala']||0)>t?1:0)),rawCapacity=cash>0?cash*7/3+s.support.cashCredit:0,capacity=Math.min(Math.floor(usableCash*4.75),Math.floor(rawCapacity));s.support.cashCredit=cash>0?rawCapacity-Math.floor(rawCapacity):0;
- let fitting=on.filter(p=>workAssignment(p,t)?.zone==='Strefa Przymierzalni').reduce((n,p)=>n+taskEfficiency(p,'fitting'),0);potential=Math.max(0,potential-Math.max(0,Math.floor(demand*.35)-Math.min(game.fit,1+fitting)*2));let sold=0,served=0,previousQueue=s.queue,waiting=available.length?potential+previousQueue:0;for(let i=0;i<Math.min(waiting,capacity);i++){
+ let fitting=on.filter(p=>workAssignment(p,t)?.fittingService).reduce((n,p)=>n+taskEfficiency(p,'fitting'),0);potential=Math.max(0,potential-Math.max(0,Math.floor(demand*.35)-Math.min(game.fit,1+fitting)*2));let sold=0,served=0,previousQueue=s.queue,waiting=available.length?potential+previousQueue:0;for(let i=0;i<Math.min(waiting,capacity);i++){
  if(!available.length)break;served++;
  let basket=[],counts=new Map(),interested=promos.filter(p=>available.some(x=>promoMatches(p,x))),campaign=interested.length&&Math.random()<.58?pick(interested):null;
  let wanted=Math.random()<.72?1:rnd(2,4);if(campaign&&Math.random()<.68*promotionAppeal(campaign.name))wanted=Math.min(100,Math.max(wanted,campaign.minimum+rnd(0,1)));
@@ -699,7 +777,9 @@ function tick(t){
  l.transactions+=sold;s.transactions+=sold;s.queue=available.length?clamp(waiting-served,0,60):0;finishSupportTick(t,previousQueue,s.queue);let target=clamp(72+salesStaff*2-s.queue*2-(leader?0:8)-((s.effects['Problemy z klimatyzacją']||0)>t?12:0)-(s.reorg?8:0)-promoOperationalPenalty(t)-Math.min(12,fittingUnits()/Math.max(1,game.fit)*.5)-Math.min(10,priceErrors()*.3)-Math.min(10,s.extra.complaints.filter(x=>!x.done).length)-Math.max(0,60-s.extra.display)*.12-(stock.filter(p=>p.floor>0).length<8?15:0),10,98);s.satisfaction+=(target-s.satisfaction)*.015;s.loyalty+=(s.satisfaction-s.loyalty)*.001;s.reputation+=(s.satisfaction-s.reputation)*.00067;
  if(s.saleHistory.length&&Math.random()<.0015)createComplaint(t);
  if(Math.random()<.004&&stock.some(p=>p.floor>0)){let p=pick(stock.filter(p=>p.floor>0));if(Math.random()<.55&&p.sold>0){let idx=s.saleHistory.findLastIndex(x=>x.key===p.key);if(idx>=0){let receipt=s.saleHistory.splice(idx,1)[0];p.floor++;p.returns++;l.revenue-=receipt.gross/100/1.23;l.cogs-=receipt.cost}}else{let clipped=p.floorClipped>0&&Math.random()<p.floorClipped/Math.max(1,p.floor);if(!clipped||Math.random()<.2){if(clipped)p.floorClipped--;p.floor--;p.missing=(p.missing||0)+1}}}
+}finally{executionSnapshot=null}
 }
+
 function centralAudit(t){let s=U(),result=Math.round(clamp(s.satisfaction*.55+s.reputation*.3+(rolling(t).margin??0)*.15-scheduleAuditPenalty(t)-revisionPenalty(t)-inspectionPenalty(t)-deliveryAuditPenalty(t)-cartonAuditPenalty(t)-promoSignAuditPenalty(t),0,100));s.reports.push('Audyt '+isoDay(t)+': '+result+'%'+(scheduleAuditPenalty(t)?' · kara za nieterminową publikację grafików: −'+num(scheduleAuditPenalty(t))+' pkt':'')+(deliveryAuditPenalty(t)?' · pominięte dostawy: −'+num(deliveryAuditPenalty(t))+' pkt':'')+(cartonAuditPenalty(t)?' · zalegające kartony: −'+num(cartonAuditPenalty(t))+' pkt':'')+(promoSignAuditPenalty(t)?' · nieaktualne oznaczenia promocji: −'+num(promoSignAuditPenalty(t))+' pkt':''));note('Centrala: audyt '+result+'%.');if(result<50&&Math.random()<.5){let manager=active().find(x=>x.role===0);if(manager&&!familyProtected(manager,t)){manager.left=true;note('Centrala zakończyła współpracę z '+manager.name+'.')}}if(result<40&&Math.random()<.5){let team=active().filter(x=>x.role===1&&!familyProtected(x,t));team.slice(0,Math.floor(team.length/2)).forEach(x=>{x.left=true;note('Centrala zakończyła współpracę z '+x.name+'.')})}}
 
 const PW=900,PH=500,GS=5,GC=181,GR=101;
@@ -915,7 +995,7 @@ updateClock=function(){
  drawPeople();let live=document.getElementById('rms-support-live');if(live&&!live.querySelector('details[open]'))live.innerHTML=supportStatusHTML();updateNotificationBadges();if(s.pendingDayEnd)showDaySummary();
 };
 renderGame=function(){date=null;graphMonth=null;graphPerson=null;focus=null;employeeCalendarMonth=null;filterDep=0;filterColl='BASIC';orderType='';orderColor=colors[0];orderQuantities={};orderContext='';orderSelectedAt=null;priceSearch='';priceDep='all';priceCollection='all';priceTab='regular';init();oldRender();updateNotificationBadges();let p=document.querySelector('.main .section p.muted');if(p)p.textContent='Plan placówki · kliknij niebieską postać, aby otworzyć kartotekę.';updateClock()};
-menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.37 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.37 · wersja alfa · trzy niezależne zapisy lokalne'};
+menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.38 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.38 · wersja alfa · trzy niezależne zapisy lokalne'};
 
 
 let agentPlan=null,agentGame=null,agentNodes=new Map(),customerNodes=new Map(),agentSerial=0,motionClock=0,visualSeed=1234567,agentNav=null,rafRunning=false,lastAgentFrame=0,customerSequence=0;
@@ -1020,7 +1100,7 @@ function rerouteAgent(a,nav,people){
 // Only people actually serving, fitting or using the WC must keep their place.
 function fixedOccupant(a){
  if(a.yielding)return false;
- if(a.employee)return !a.path.length&&(String(a.zone||'').startsWith('cash:')||a.wcState==='inside'||a.fitPhase==='clean');
+ if(a.employee)return !a.path.length&&((String(a.zone||'').startsWith('cash:')||String(a.zone||'').startsWith('count:'))||a.wcState==='inside'||a.fitPhase==='clean');
  return (a.queueJoined&&['cash-wait','fit-wait'].includes(a.state))||!a.path.length&&['cash','fit','drop'].includes(a.state)
 }
 function priorityOf(a){
@@ -1059,7 +1139,7 @@ function tryResolveBlock(a,b,nav,people){
 function alternateRoamGoal(a,nav){
  // Service, queue, doorway and WC reservations remain fixed. Only discretionary
  // browsing and ordinary walking targets may move to another free position.
- if(!a.goal||a.goal.door||a.wcState||a.fitPhase||String(a.zone||'').startsWith('cash:')||a.zone==='Otwarcie sklepu')return null;
+ if(!a.goal||a.goal.door||a.wcState||a.fitPhase||String(a.zone||'').startsWith('cash:')||String(a.zone||'').startsWith('count:')||a.zone==='Otwarcie sklepu')return null;
  if(!a.employee&&a.state!=='browse')return null;
  let key=a.goal.key||nav.geo.rs.find(r=>a.goal.x>r.x&&a.goal.x<r.x+r.w&&a.goal.y>r.y&&a.goal.y<r.y+r.h)?.key;
  let zone=key?.startsWith('d')?(['Strefa Damska','Strefa Męska','Strefa Dziecięca','Strefa Dziecięca','Strefa Dziecięca'][+key.slice(1)]):({z1:'Strefa Kas',z2:'Strefa Przymierzalni',z3:'Magazyn',z4:'Przerwa'}[key]);
@@ -1111,11 +1191,9 @@ function queueSpots(nav,key,target,count,exclude=()=>false){
  if(out.length<count&&key!=='z4'){let extra=['d0','d1','d2','d3','d4'].flatMap(k=>nav.regions[k]).map(nav.point).filter(clearDoor).sort((a,b)=>distance(a)-distance(b));for(let p of extra){if(out.every(q=>Math.hypot(q.x-p.x,q.y-p.y)>=12)){out.push(p);if(out.length>=count)break}}}
  return out
 }
+
 function assignVisualCash(nav,t,people,opener){
- let usable=Math.max(0,game.cash-((U().effects['Awaria terminala']||0)>t?1:0)),m=minutes(t),workers=people.filter(p=>{let sh=todayShift(p,t);return m>=sh.a&&m<sh.b&&p.id!==opener&&workAssignment(p,t)?.zone==='Strefa Kas'}).sort((a,b)=>Number(!!workAssignment(a,t)?.temporary)-Number(!!workAssignment(b,t)?.temporary)||a.name.localeCompare(b.name,'pl')).slice(0,usable),ids=new Set(workers.map(p=>p.id));
- for(let [id,i] of visualCash)if(!ids.has(id)||i>=usable||!nav.stations[i]?.worker)visualCash.delete(id);
- for(let p of workers)if(!visualCash.has(p.id)){let i=nav.stations.findIndex((x,i)=>i<usable&&x.worker&&x.customer&&![...visualCash.values()].includes(i));if(i>=0)visualCash.set(p.id,i)}
- return visualCash
+ visualCash=cashierSlots(t,people.filter(p=>p.id!==opener));return visualCash
 }
 function activeVisualCash(nav){let out=[];for(let [id,i] of visualCash){let a=agentNodes.get(id),st=nav.stations[i];if(a&&st&&arrivedAgent(a)&&a.pos.index===st.worker.index)out.push(i)}return out}
 function wcWorker(a,p,t,nav,zone){
@@ -1258,19 +1336,20 @@ function drawPeople(){
  if(!g||agentPlan!==svg||agentGame!==game||agentNav!==nav||visualDay!==isoDay(game.now)){if(g)g.remove();g=document.createElementNS(ns,'g');g.id='rmsAgents';svg.append(g);agentNodes=new Map();customerNodes=new Map();visualCash=new Map();wcOwner=null;wcQueue=[];visualDay=isoDay(game.now);motionClock=0;agentPlan=svg;agentGame=game;agentNav=nav}
  let t=game.now,m=minutes(t),people=visibleWorkers(t),ids=new Set(people.map(p=>p.id)),opener=openDoorWorker(t),door=svg.querySelector('#rmsMainDoor');if(door){door.setAttribute('stroke',isOpen(t)?'#33866b':'#9a4f49');door.setAttribute('stroke-dasharray',isOpen(t)?'7 3':'none')}
  for(let [pid,a] of agentNodes)if(!ids.has(pid)){a.el.remove();agentNodes.delete(pid);if(wcOwner===pid)wcOwner=null}
- wcQueue=wcQueue.filter(id=>ids.has(id));assignVisualCash(nav,t,people,opener);
+ wcQueue=wcQueue.filter(id=>ids.has(id));assignVisualCash(nav,t,people.filter(p=>{let sh=todayShift(p,t);return m>=sh.a&&m<sh.b}),opener);let counting=countSlots(t,present(t));
  for(let p of people){
   let sh=todayShift(p,t),before=m<sh.a,after=m>=sh.b,assign=workAssignment(p,t),zone=before?'Przerwa':after?'Wyjście':p.id===opener?'Otwarcie sklepu':assign?.zone||'Salon',a=agentNodes.get(p.id);
   if(!a){if(after)continue;let spawn=before||m<=sh.a+1?nav.staff.outer:randomAgentPoint(zone==='Wyjście'||zone==='Otwarcie sklepu'?'Salon':zone,nav);if(!spawn)continue;a=makeAgent(g,p.id,spawn,true);if(!a)continue;agentNodes.set(p.id,a)}if(after&&arrivedAgent(a)&&a.pos.door==='staff'){a.el.remove();agentNodes.delete(p.id);continue}
   if(wcWorker(a,p,t,nav,zone)){a.zone='WC';a.title.textContent=p.name+' · '+(a.wcState==='waiting'?'Kolejka do toalety':'Toaleta');continue}
+  let countSlot=counting.get(p.id);if(!before&&!after&&p.id!==opener&&countSlot!==undefined&&nav.stations[countSlot]?.worker){goAgent(a,nav.stations[countSlot].worker,nav);a.zone='count:'+countSlot;a.title.textContent=p.name+' · Liczenie gotówki · Kasa '+(countSlot+1);continue}
   let station=visualCash.get(p.id);
   if(station!==undefined&&nav.stations[station]?.worker){goAgent(a,nav.stations[station].worker,nav);a.zone='cash:'+station;a.title.textContent=p.name+' · Kasa '+(station+1)+(assign?.temporary?' · '+assign.temporary:'');continue}
   let tasks=assign?.tasks||[],carry=tasks.some(x=>x==='Towarowanie z magazynu'||x==='Wykładanie dostawy')&&agentRegionKeys(zone).some(k=>k.startsWith('d')),mode=carry?zone+'|transport':zone;
   if(zone!=='Strefa Przymierzalni')a.fitPhase=null;
   if(a.zone!==mode||arrivedAgent(a)&&!game.paused&&t>=a.next){let target;if(after)target=nav.staff.outer;else if(p.id===opener)target=nav.main.inner;else if(carry){a.trip=a.zone===mode?!a.trip:true;target=randomAgentPoint(a.trip?'Magazyn':zone,nav,a)}else if(zone==='Strefa Przymierzalni'){if(a.zone!==mode){a.fitPhase='home';target=fittingHome(a,nav)}else target=fittingWorkerTarget(a,t,nav)}else target=randomAgentPoint(zone,nav,a);if(goAgent(a,target,nav)){a.zone=mode;a.next=t+60000*(zone==='Strefa Przymierzalni'?4+Math.floor(visualRandom()*5):2+Math.floor(visualRandom()*4))}}
-  a.title.textContent=p.name+' · '+R[p.role]+' · '+(before?'Przed zmianą – socjal':after?'Koniec zmiany':zone)+(assign?.temporary?' · '+assign.temporary:'')+(carry?(a.trip?' · po towar do magazynu':' · na dział z towarem'):'')
+  a.title.textContent=p.name+' · '+R[p.role]+' · '+(before?'Przed zmianą – socjal':after?'Koniec zmiany':zone)+(assign?.temporary?' · '+assign.temporary:assign?.activeTask?' · '+assign.activeTask:'')+(carry?(a.trip?' · po towar do magazynu':' · na dział z towarem'):'')
  }
- let opened=new Set(activeVisualCash(nav));for(let i=0;i<nav.stations.length;i++){let el=svg.querySelector('#rms-cash-'+(i+1));if(el)el.setAttribute('fill',opened.has(i)?'#8bc5a6':'#e5e9ec')}
+ let opened=new Set(activeVisualCash(nav));for(let i=0;i<nav.stations.length;i++){let el=svg.querySelector('#rms-cash-'+(i+1));if(el)el.setAttribute('fill',opened.has(i)?'#8bc5a6':[...counting.values()].includes(i)?'#d5ab72':'#e5e9ec')}
  if(!game.paused)updateCustomers(g,nav,t);
  if(!rafRunning&&typeof requestAnimationFrame==='function'){rafRunning=true;lastAgentFrame=0;requestAnimationFrame(agentFrame)}
 }
@@ -1339,7 +1418,7 @@ function organizationBlockContext(p,d=date||isoDay(game.now)){
 function breakPatterns(shift){let len=shift.b-shift.a;return len>=720?[[40],[20,20],[15,15,10]]:len>=480?[[30],[15,15]]:[[15]]}
 function validBreakParts(parts,patterns){return patterns.some(a=>parts.every(n=>parts.filter(x=>x===n).length<=a.filter(x=>x===n).length))}
 function allowedBreakDescription(shift){return breakPatterns(shift).map(a=>a.join(' + ')+' min').join(' lub ')}
-function taskOptions(){return [...T.filter(x=>!x.startsWith('Kasa Wsparcie')), ...Array.from({length:Math.max(0,game.cash-1)},(_,i)=>'Kasa Wsparcie '+(i+2))]}
+function taskOptions(p=null){return [...T.filter(x=>!x.startsWith('Kasa Wsparcie')&&(x!==CASH_COUNT||!p||p.role<3)), ...Array.from({length:Math.max(0,game.cash-1)},(_,i)=>'Kasa Wsparcie '+(i+2))]}
 function changeOrgBlock(p,d,index,block){
  let {shift,arr,locked}=organizationBlockContext(p,d);if(locked)return 'Nie można zmienić przydziałów w tym dniu.';
  if(index!==null&&(!Number.isInteger(index)||index<0||index>=arr.length))return 'Przydział już nie istnieje. Otwórz formularz ponownie.';
@@ -1350,7 +1429,8 @@ function changeOrgBlock(p,d,index,block){
  if(index!==null&&(arr[index].zone==='Przerwa')!==(zone==='Przerwa'))return 'Nie można zmienić rodzaju bloku. Użyj właściwego formularza.';
  if(rest.some(y=>y.a<b&&y.b>a&&(y.zone==='Przerwa')===(zone==='Przerwa')))return 'Przedział nakłada się na inny blok tego samego rodzaju. Zmień jego godziny lub usuń kolizję.';
  if(zone==='Przerwa'&&!validBreakParts([...rest.filter(y=>y.zone==='Przerwa').map(y=>y.b-y.a),b-a],breakPatterns(shift)))return 'Niedozwolony podział przerwy. Dopuszczalne: '+allowedBreakDescription(shift)+'.';
- let next={a,b,zone,tasks:zone==='Przerwa'?[]:[...new Set(block.tasks||[])].filter(x=>taskOptions().includes(x))};
+ if(zone!=='Przerwa'&&block.tasks?.includes(CASH_COUNT)&&(p.role>=3||zone!=='Strefa Kas'))return 'Liczenie gotówki wymaga osoby funkcyjnej i Strefy Kas.';
+ let next={a,b,zone,tasks:zone==='Przerwa'?[]:[...new Set(block.tasks||[])].filter(x=>taskOptions(p).includes(x))};
  if(index===null)rest.push(next);else rest.splice(index,0,next);
  rest.sort((a,b)=>a.a-b.a||a.b-b.b);
  (U().plans[d]??={})[p.id]=rest;return null
@@ -1369,7 +1449,7 @@ function blockForm(p,editing=null){
  let work=editWork?chosen:{a:x.a,b:x.b,zone:Z[0],tasks:[]},br=editBreak?chosen:nextBreakDraft(x,arr),parts=arr.filter(y=>y.zone==='Przerwa'),used=parts.reduce((n,y)=>n+y.b-y.a,0),limit=breakPatterns(x)[0].reduce((n,v)=>n+v,0);
  let attrs='data-id="'+esc(p.id)+'"',time=(prefix,o)=>'<div class="rms-block-times"><label class="field">Od '+input(prefix+'-from',hm(o.a),'time','step="300"')+'</label><label class="field">Do '+input(prefix+'-to',hm(o.b),'time','step="300"')+'</label></div>';
  let list=(isBreak)=>{let rows=arr.map((y,i)=>({y,i})).filter(({y})=>(y.zone==='Przerwa')===isBreak);return '<h4>'+ (isBreak?'Zaplanowane przerwy':'Zapisane przydziały')+'</h4>'+(rows.length?rows.map(({y,i})=>'<div class="rms-block-item'+(i===editing?' editing':'')+'"><div><strong>'+hm(y.a)+'–'+hm(y.b)+'</strong> · '+esc(isBreak?(y.b-y.a)+' min':y.zone)+(y.tasks?.length?'<small>'+esc(y.tasks.join(' · '))+'</small>':'')+'</div>'+orgBlockButtons(p,i,'blockedit','unblock-form')+'</div>').join(''):'<p class="muted">Brak zapisanych bloków.</p>')};
- return '<style>.rms-block-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}.rms-block-grid h3{margin:0 0 10px}.rms-block-times{display:grid;grid-template-columns:1fr 1fr;gap:8px}.rms-block-times input,.rms-block-grid select{width:100%;box-sizing:border-box;min-width:0}.rms-block-tasks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 8px;max-height:300px;overflow:auto;padding:6px 0}.rms-block-tasks label{display:flex;align-items:flex-start;gap:5px;font-size:12px}.rms-block-tasks input{flex-shrink:0}.rms-block-item{border-top:1px solid #40536a;padding:9px 0;display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap}.rms-block-item small{display:block;color:#b9c9dc;margin-top:3px}.rms-block-item.editing{border-left:3px solid #5989b9;padding-left:8px}.rms-block-actions{display:inline-flex;gap:5px;flex-shrink:0}.rms-block-actions button{font-size:11px;padding:5px 8px}.rms-org-detail .rms-block-actions{margin-left:auto}@media(max-width:720px){.rms-block-grid{grid-template-columns:1fr}.rms-block-tasks{grid-template-columns:1fr}}</style><h3>'+esc(p.name)+'</h3><p class="muted">'+esc(dateLabel(Date.parse(d)))+' · zmiana '+hm(x.a)+'–'+hm(x.b)+'</p><div class="rms-block-grid"><section class="section"><h3>Strefa i zadania</h3>'+time('work',work)+'<label class="field">Strefa '+sel('zone',Z.map(z=>[z,z]),work.zone)+'</label><h4>Zadania dodatkowe</h4><div class="rms-block-tasks">'+taskOptions().map(task=>'<label><input type="checkbox" name="r-task" value="'+esc(task)+'" '+(work.tasks?.includes(task)?'checked':'')+'> '+esc(task)+'</label>').join('')+'</div><div class="actions">'+bt(editWork?'Zapisz zmiany':'Dodaj przydział','block-save',attrs+' data-kind="work"'+(editWork?' data-j="'+editing+'"':''))+(editWork?' '+bt('Anuluj edycję','blockform',attrs):'')+'</div>'+list(false)+'</section><section class="section"><h3>Przerwy</h3><p><strong>'+used+' / '+limit+' min</strong> · pozostało '+Math.max(0,limit-used)+' min</p><p class="muted">Dopuszczalny podział: '+allowedBreakDescription(x)+'.</p>'+time('break',br)+'<div class="actions">'+bt(editBreak?'Zapisz zmiany':'Dodaj przerwę','block-save',attrs+' data-kind="break"'+(editBreak?' data-j="'+editing+'"':''))+(editBreak?' '+bt('Anuluj edycję','blockform',attrs):'')+'</div>'+list(true)+'<p class="muted">Przerwy mogą pokrywać się z przydziałem strefy i zadań. W czasie przerwy mają pierwszeństwo, a po niej obowiązuje poprzednio zaplanowana praca.</p></section></div><div class="actions" style="margin-top:16px">'+bt('Wróć do Organizacji Dnia','block-back')+'</div>'
+ return '<style>.rms-block-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}.rms-block-grid h3{margin:0 0 10px}.rms-block-times{display:grid;grid-template-columns:1fr 1fr;gap:8px}.rms-block-times input,.rms-block-grid select{width:100%;box-sizing:border-box;min-width:0}.rms-block-tasks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 8px;max-height:300px;overflow:auto;padding:6px 0}.rms-block-tasks label{display:flex;align-items:flex-start;gap:5px;font-size:12px}.rms-block-tasks input{flex-shrink:0}.rms-block-item{border-top:1px solid #40536a;padding:9px 0;display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap}.rms-block-item small{display:block;color:#b9c9dc;margin-top:3px}.rms-block-item.editing{border-left:3px solid #5989b9;padding-left:8px}.rms-block-actions{display:inline-flex;gap:5px;flex-shrink:0}.rms-block-actions button{font-size:11px;padding:5px 8px}.rms-org-detail .rms-block-actions{margin-left:auto}@media(max-width:720px){.rms-block-grid{grid-template-columns:1fr}.rms-block-tasks{grid-template-columns:1fr}}</style><h3>'+esc(p.name)+'</h3><p class="muted">'+esc(dateLabel(Date.parse(d)))+' · zmiana '+hm(x.a)+'–'+hm(x.b)+'</p><div class="rms-block-grid"><section class="section"><h3>Strefa i zadania</h3>'+time('work',work)+'<label class="field">Strefa '+sel('zone',Z.map(z=>[z,z]),work.zone)+'</label><h4>Zadania dodatkowe</h4><p class="muted">Zadania są wykonywane w kolejności poniższej listy, jeśli jest praca do wykonania. Wsparcie kas i przymierzalni przerywa inne zadania. Liczenie gotówki: tylko osoba funkcyjna w Strefie Kas.</p><div class="rms-block-tasks">'+taskOptions(p).map(task=>'<label><input type="checkbox" name="r-task" value="'+esc(task)+'" '+(work.tasks?.includes(task)?'checked':'')+'> '+esc(task)+'</label>').join('')+'</div><div class="actions">'+bt(editWork?'Zapisz zmiany':'Dodaj przydział','block-save',attrs+' data-kind="work"'+(editWork?' data-j="'+editing+'"':''))+(editWork?' '+bt('Anuluj edycję','blockform',attrs):'')+'</div>'+list(false)+'</section><section class="section"><h3>Przerwy</h3><p><strong>'+used+' / '+limit+' min</strong> · pozostało '+Math.max(0,limit-used)+' min</p><p class="muted">Dopuszczalny podział: '+allowedBreakDescription(x)+'.</p>'+time('break',br)+'<div class="actions">'+bt(editBreak?'Zapisz zmiany':'Dodaj przerwę','block-save',attrs+' data-kind="break"'+(editBreak?' data-j="'+editing+'"':''))+(editBreak?' '+bt('Anuluj edycję','blockform',attrs):'')+'</div>'+list(true)+'<p class="muted">Przerwy mogą pokrywać się z przydziałem strefy i zadań. W czasie przerwy mają pierwszeństwo, a po niej obowiązuje poprzednio zaplanowana praca.</p></section></div><div class="actions" style="margin-top:16px">'+bt('Wróć do Organizacji Dnia','block-back')+'</div>'
 }
 function showBlockForm(p,index=null){modal('Przydział / przerwa',blockForm(p,index));let m=document.querySelector('#overlay .modal');if(m)m.style.maxWidth='1100px'}
 
