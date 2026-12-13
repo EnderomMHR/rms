@@ -915,7 +915,7 @@ updateClock=function(){
  drawPeople();let live=document.getElementById('rms-support-live');if(live&&!live.querySelector('details[open]'))live.innerHTML=supportStatusHTML();updateNotificationBadges();if(s.pendingDayEnd)showDaySummary();
 };
 renderGame=function(){date=null;graphMonth=null;graphPerson=null;focus=null;employeeCalendarMonth=null;filterDep=0;filterColl='BASIC';orderType='';orderColor=colors[0];orderQuantities={};orderContext='';orderSelectedAt=null;priceSearch='';priceDep='all';priceCollection='all';priceTab='regular';init();oldRender();updateNotificationBadges();let p=document.querySelector('.main .section p.muted');if(p)p.textContent='Plan placówki · kliknij niebieską postać, aby otworzyć kartotekę.';updateClock()};
-menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.36 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.36 · wersja alfa · trzy niezależne zapisy lokalne'};
+menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.37 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.37 · wersja alfa · trzy niezależne zapisy lokalne'};
 
 
 let agentPlan=null,agentGame=null,agentNodes=new Map(),customerNodes=new Map(),agentSerial=0,motionClock=0,visualSeed=1234567,agentNav=null,rafRunning=false,lastAgentFrame=0,customerSequence=0;
@@ -931,7 +931,7 @@ function freePersonPoint(p,radius,except=null,reserve=false,people=allAgents()){
 function randomAgentPoint(zone,nav,except=null,radius=except?bodyRadius(except):5.7){
  let people=allAgents(),keys=agentRegionKeys(zone).filter(k=>nav.regions[k]?.length),offset=Math.floor(visualRandom()*keys.length);
  for(let j=0;j<keys.length;j++){let key=keys[(j+offset)%keys.length],pool=nav.regions[key],start=Math.floor(visualRandom()*pool.length);
-  for(let n=0;n<pool.length;n++){let p=nav.point(pool[(start+n)%pool.length]);if(key==='z2'&&(nav.geo.cabins.some(c=>nav.inRect(p,c.fixture))||nav.drop&&Math.hypot(p.x-nav.drop.x,p.y-nav.drop.y)<14)||key==='z4'&&nav.geo.toilet&&(nav.inRect(p,nav.geo.toilet.bounds)||nav.toilet?.outside&&Math.hypot(p.x-nav.toilet.outside.x,p.y-nav.toilet.outside.y)<13)||key==='z1'&&nav.stations.some(c=>[c.worker,c.customer].some(q=>q&&Math.hypot(p.x-q.x,p.y-q.y)<13)))continue;if([nav.main,nav.staff].some(d=>d&&Math.hypot(p.x-d.inner.x,p.y-d.inner.y)<26))continue;if(nav.geo.doors.some(d=>['inside','open'].includes(d.kind)&&Math.hypot(p.x-d.x,p.y-d.y)<22))continue;if(freePersonPoint(p,radius,except,true,people))return {...p,key}}
+  for(let n=0;n<pool.length;n++){let p=nav.point(pool[(start+n)%pool.length]);if(key==='z2'&&(nav.geo.cabins.some(c=>nav.inRect(p,c.fixture))||nav.drop&&Math.hypot(p.x-nav.drop.x,p.y-nav.drop.y)<14)||key==='z4'&&nav.geo.toilet&&(nav.inRect(p,nav.geo.toilet.bounds)||nav.toilet?.outside&&Math.hypot(p.x-nav.toilet.outside.x,p.y-nav.toilet.outside.y)<13)||key==='z1'&&nav.stations.some(c=>[c.worker,c.customer].some(q=>q&&Math.hypot(p.x-q.x,p.y-q.y)<13)))continue;if([nav.main,nav.staff].some(d=>d&&Math.hypot(p.x-d.inner.x,p.y-d.inner.y)<26))continue;if(nav.geo.doors.some(d=>['inside','open'].includes(d.kind)&&Math.hypot(p.x-d.x,p.y-d.y)<22))continue;if(Object.values(nav.customerLanes||{}).flat().some(q=>Math.hypot(p.x-q.x,p.y-q.y)<radius+5))continue;if(freePersonPoint(p,radius,except,true,people))return {...p,key}}
  }return null
 }
 function doorSpawnFree(p,radius){return freePersonPoint(p,radius)&&!allAgents().some(a=>a.goal?.door===p.door&&Math.hypot(a.pos.x-p.x,a.pos.y-p.y)<100)}
@@ -1021,7 +1021,7 @@ function rerouteAgent(a,nav,people){
 function fixedOccupant(a){
  if(a.yielding)return false;
  if(a.employee)return !a.path.length&&(String(a.zone||'').startsWith('cash:')||a.wcState==='inside'||a.fitPhase==='clean');
- return !a.path.length&&['cash','fit','drop'].includes(a.state)
+ return (a.queueJoined&&['cash-wait','fit-wait'].includes(a.state))||!a.path.length&&['cash','fit','drop'].includes(a.state)
 }
 function priorityOf(a){
  return (a.exiting||a.zone==='Wyjście'?50:a.state==='fit-out'||a.wcState==='leaving'?40:String(a.zone||'').startsWith('cash:')||a.state==='cash'||a.state==='fit'?20:0)+(a.blockedFor||0)*2
@@ -1081,6 +1081,7 @@ function moveCrowd(dt,nav,people=allAgents()){
   if(result.moved>1)a.lastProgress=motionClock;
   if(result.blocker){
    a.blockedFor+=dt;
+   if(a.queueJoined&&['cash-wait','fit-wait'].includes(a.state)){if(a.blockedFor>=.65&&motionClock>=a.retryAt&&budget>0){budget--;a.retryAt=motionClock+.6;tryResolveBlock(a,result.blocker,nav,people)}continue}
    if(a.blockedFor>=.25&&motionClock>=a.retryAt&&budget>0){
     budget--;a.retryAt=motionClock+.45;
     if(a.yielding){
@@ -1141,7 +1142,73 @@ function fittingWorkerTarget(a,t,nav){
  if(free.length&&visualRandom()<.24){a.fitPhase='clean';return free[Math.floor(visualRandom()*free.length)].inside}
  a.fitPhase='home';return fittingHome(a,nav)
 }
-function customerState(a,state,t){a.state=state;a.until=null;a.next=t;a.goal=null;a.waitSince=t}
+
+function customerQueueLane(nav,kind){
+ nav.customerLanes??={};if(nav.customerLanes[kind])return nav.customerLanes[kind];
+ let key=kind==='cash'?'z1':'z2',room=nav.geo.rs.find(r=>r.key===key),anchor=kind==='cash'?nav.stations[0]?.customer:nav.cabins[0]?.outside||nav.drop;
+ if(!room||!anchor)return nav.customerLanes[kind]=[];
+ let service=[...nav.stations.flatMap(c=>[c.worker,c.customer]),...nav.cabins.flatMap(c=>[c.inside,c.outside]),nav.drop,nav.toilet?.inside,nav.toilet?.outside].filter(Boolean);
+ let other=Object.values(nav.customerLanes).flat(),pool=[...(nav.regions[key]||[]),...['d0','d1','d2','d3','d4'].flatMap(k=>nav.regions[k]||[])],eligible=new Uint8Array(nav.n),inRoom=new Set(nav.regions[key]||[]);
+ for(let i of pool){let p=nav.point(i);
+  if(kind==='cash'&&inRoom.has(i)&&p.y<=(nav.geo.stations[0]?.fixture.y||0)+10)continue;
+  if(service.some(q=>Math.hypot(p.x-q.x,p.y-q.y)<17)||other.some(q=>Math.hypot(p.x-q.x,p.y-q.y)<17))continue;
+  if(nav.geo.cabins.some(c=>nav.inRect(p,c.fixture))||nav.geo.toilet&&nav.inRect(p,nav.geo.toilet.bounds))continue;
+  if([nav.main,nav.staff].some(d=>d&&Math.hypot(p.x-d.inner.x,p.y-d.inner.y)<28)||nav.geo.doors.some(d=>['inside','open'].includes(d.kind)&&Math.hypot(p.x-d.x,p.y-d.y)<25))continue;
+  eligible[i]=1
+ }
+ let candidates=[];
+ // The line may be horizontal or vertical, but never a cloud of radial points.
+ for(let i of pool){if(!eligible[i])continue;let p=nav.point(i),inside=inRoom.has(i);
+  for(let [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+   let line=[p];for(let n=1;n<32;n++){
+    let x=p.x+dx*n*15,y=p.y+dy*n*15;if(x<5||x>PW-5||y<5||y>PH-5)break;
+    let j=y/GS*GC+x/GS;if(!eligible[j]||inRoom.has(j)!==inside)break;
+    let q=nav.point(j);if(!staticSegmentClear(nav,line.at(-1),q))break;line.push(q)
+   }
+   if(line.length<2)continue;
+   // Prefer room-local lines with a head near the service stations.
+   let score=Math.min(line.length,24)*15-Math.hypot(p.x-anchor.x,p.y-anchor.y)*.65+(inside?180:0);
+   candidates.push({line,score})
+  }
+ }
+ candidates.sort((a,b)=>b.score-a.score);
+ let required=(kind==='cash'?nav.stations.flatMap(c=>[c.worker,c.customer]):nav.cabins.flatMap(c=>[c.inside,c.outside]).concat(nav.drop)).filter(Boolean);
+ function passable(line){
+  let blocked=new Uint8Array(nav.n);
+  for(let p of line)for(let y=Math.max(0,p.y/GS-2);y<=Math.min(GR-1,p.y/GS+2);y++)for(let x=Math.max(0,p.x/GS-2);x<=Math.min(GC-1,p.x/GS+2);x++)if(Math.hypot(x*GS-p.x,y*GS-p.y)<10)blocked[y*GC+x]=1;
+  let start=nav.main?.inner.index;if(start==null||blocked[start])return false;
+  let seen=new Uint8Array(nav.n),q=new Int32Array(nav.n),tail=0;seen[start]=1;q[tail++]=start;
+  for(let head=0;head<tail;head++)for(let j of nav.neighbors(q[head]))if(!blocked[j]&&!seen[j]){seen[j]=1;q[tail++]=j}
+  return required.every(p=>seen[p.index])&&(!nav.staff||seen[nav.staff.inner.index])&&nav.geo.rs.every(r=>(nav.regions[r.key]||[]).some(i=>seen[i]))
+ }
+ for(let c of candidates.slice(0,80)){if(passable(c.line))return nav.customerLanes[kind]=c.line}
+ // If the room is unusually narrow, shorten the best candidate rather than block the aisle.
+ for(let c of candidates.slice(0,20))for(let n=c.line.length-1;n>=2;n--)if(passable(c.line.slice(0,n)))return nav.customerLanes[kind]=c.line.slice(0,n);
+ let fallback=pool.filter(i=>eligible[i]).map(nav.point).sort((a,b)=>Math.hypot(a.x-anchor.x,a.y-anchor.y)-Math.hypot(b.x-anchor.x,b.y-anchor.y)).find(p=>passable([p]));
+ return nav.customerLanes[kind]=fallback?[fallback]:[]
+}
+function atQueueSpot(a,p){return !!p&&!a.yielding&&!a.path.length&&Math.hypot(a.pos.x-p.x,a.pos.y-p.y)<.05}
+function queueHeadReady(a,lane){return a&&(!lane.length||a.queueIndex===0&&atQueueSpot(a,lane[0]))}
+function maintainCustomerQueue(queue,lane,nav){
+ let people=allAgents();
+ for(let [rank,a] of queue.entries()){
+  if(a.queueIndex!=null&&atQueueSpot(a,lane[a.queueIndex]))a.queueJoined=true;
+  // The head moves first. Followers take exactly one vacant place at a time.
+  if(a.queueIndex!=null){
+   if(!atQueueSpot(a,lane[a.queueIndex])||a.queueIndex<=rank)continue;
+   let next=a.queueIndex-1,p=lane[next];if(queue.some(b=>b!==a&&b.queueIndex===next)||!freePersonPoint(p,bodyRadius(a),a,false,people))continue;
+   if(goAgent(a,p,nav))a.queueIndex=next;continue
+  }
+  if(rank>=lane.length){
+   // Overflow waits at a free position on the sales floor, not on top of the tail.
+   if(!a.goal||arrivedAgent(a)&&a.pos.door)goAgent(a,randomAgentPoint('Salon',nav,a),nav);
+   continue
+  }
+  let p=lane[rank];if(queue.some(b=>b!==a&&b.queueIndex===rank)||!freePersonPoint(p,bodyRadius(a),a,false,people))continue;
+  if(goAgent(a,p,nav)){a.queueIndex=rank;a.queueJoined=false}
+ }
+}
+function customerState(a,state,t){a.state=state;a.until=null;a.next=t;a.goal=null;a.waitSince=t;a.queueIndex=null;a.queueJoined=false}
 function customerExit(a,t,nav){customerState(a,'exit',t);a.exiting=true;goAgent(a,nav.main.outer,nav)}
 function customerBrowse(a,t,nav){customerState(a,'browse',t);goAgent(a,randomAgentPoint('Salon',nav,a),nav);a.next=t+60000*(3+Math.floor(visualRandom()*7))}
 function customerAfterFitting(a,t,nav){let roll=visualRandom();if(roll<.55)customerState(a,'cash-wait',t);else if(roll<.84)customerBrowse(a,t,nav);else customerExit(a,t,nav)}
@@ -1170,13 +1237,19 @@ function updateCustomers(g,nav,t){
   if(a.state==='fit-out'&&arrivedAgent(a)){occupiedCabins.delete(a.cabin);a.cabin=null;if(a.closeAfterFit){customerExit(a,t,nav)}else{customerState(a,'drop',t);goAgent(a,nav.drop||randomAgentPoint('Strefa Przymierzalni',nav),nav)}}
   if(a.state==='drop'&&arrivedAgent(a)){if(a.until==null)a.until=t+60000;if(t>=a.until)customerAfterFitting(a,t,nav)}
  }
- let waiting=state=>[...customerNodes.values()].filter(a=>a.state===state&&!a.exiting).sort((a,b)=>a.waitSince-b.waitSince),cashQ=waiting('cash-wait'),fitQ=waiting('fit-wait');
- if(open){for(let a of cashQ){let slot=openCash.find(i=>!reservedCash.has(i));if(slot===undefined)break;if(goAgent(a,nav.stations[slot].customer,nav)){customerState(a,'cash',t);a.goal=nav.stations[slot].customer;a.cashSlot=slot;reservedCash.add(slot)}}
- for(let a of fitQ){let free=nav.cabins.map((c,i)=>i).filter(i=>!occupiedCabins.has(i)&&nav.cabins[i].inside&&!([...agentNodes.values()].some(w=>(w.fitPhase==='clean'&&w.goal?.index===nav.cabins[i].inside.index||nav.inRect(w.pos,nav.cabins[i].fixture)))));if(!free.length)break;let i=free[Math.floor(visualRandom()*free.length)];if(goAgent(a,nav.cabins[i].inside,nav)){customerState(a,'fit',t);a.goal=nav.cabins[i].inside;a.cabin=i;occupiedCabins.add(i)}}}
- cashQ=waiting('cash-wait');fitQ=waiting('fit-wait');
- let cashAnchor=nav.stations[0]?.customer||nav.nearest({x:0,y:0},'z1'),cashSpots=queueSpots(nav,'z1',cashAnchor,cashQ.length,p=>nav.stations.some(c=>c.worker&&Math.hypot(p.x-c.worker.x,p.y-c.worker.y)<14||c.customer&&Math.hypot(p.x-c.customer.x,p.y-c.customer.y)<12)||p.y<=(nav.geo.stations[0]?.fixture.y||0));
- let fitSpots=queueSpots(nav,'z2',nav.drop||nav.cabins[0]?.outside,fitQ.length,p=>nav.geo.cabins.some(c=>nav.inRect(p,c.fixture))||nav.cabins.some(c=>c.outside&&Math.hypot(p.x-c.outside.x,p.y-c.outside.y)<10)||nav.drop&&Math.hypot(p.x-nav.drop.x,p.y-nav.drop.y)<12);
- for(let [i,a] of cashQ.entries())goAgent(a,cashSpots[i]||a.goal||randomAgentPoint('Salon',nav,a),nav);for(let [i,a] of fitQ.entries())goAgent(a,fitSpots[i]||a.goal||randomAgentPoint('Salon',nav,a),nav);
+
+ let waiting=state=>[...customerNodes.values()].filter(a=>a.state===state&&!a.exiting).sort((a,b)=>a.waitSince-b.waitSince||a.serial-b.serial),cashQ=waiting('cash-wait'),fitQ=waiting('fit-wait'),cashLane=customerQueueLane(nav,'cash'),fitLane=customerQueueLane(nav,'fit');
+ // Only the first person in each line may be called forward. Multiple free
+ // desks never let a follower jump over the head.
+ if(open&&queueHeadReady(cashQ[0],cashLane)){
+  let a=cashQ[0],slot=openCash.find(i=>!reservedCash.has(i));
+  if(slot!==undefined&&goAgent(a,nav.stations[slot].customer,nav)){customerState(a,'cash',t);a.goal=nav.stations[slot].customer;a.cashSlot=slot;reservedCash.add(slot)}
+ }
+ if(open&&queueHeadReady(fitQ[0],fitLane)){
+  let a=fitQ[0],free=nav.cabins.map((c,i)=>i).filter(i=>!occupiedCabins.has(i)&&nav.cabins[i].inside&&!([...agentNodes.values()].some(w=>w.fitPhase==='clean'&&w.goal?.index===nav.cabins[i].inside.index||nav.inRect(w.pos,nav.cabins[i].fixture))));
+  if(free.length){let i=free[Math.floor(visualRandom()*free.length)];if(goAgent(a,nav.cabins[i].inside,nav)){customerState(a,'fit',t);a.goal=nav.cabins[i].inside;a.cabin=i;occupiedCabins.add(i)}}
+ }
+ maintainCustomerQueue(waiting('cash-wait'),cashLane,nav);maintainCustomerQueue(waiting('fit-wait'),fitLane,nav);
  let labels={browse:'Na salonie','cash-wait':'Kolejka do kas',cash:'Przy kasie','fit-wait':'Kolejka do przymierzalni',fit:'Przymierzanie','fit-out':'Opuszcza kabinę',drop:'Odkłada towar',exit:'Wychodzi'};for(let a of customerNodes.values())a.title.textContent='Klient · '+(labels[a.state]||'Na salonie')
 }
 
