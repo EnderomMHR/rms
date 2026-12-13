@@ -1172,10 +1172,10 @@ function customerQueueLane(nav,kind){
   }
  }
  candidates.sort((a,b)=>b.score-a.score);
- let required=(kind==='cash'?nav.stations.flatMap(c=>[c.worker,c.customer]):nav.cabins.flatMap(c=>[c.inside,c.outside]).concat(nav.drop)).filter(Boolean);
+ let required=service;
  function passable(line){
   let blocked=new Uint8Array(nav.n);
-  for(let p of line)for(let y=Math.max(0,p.y/GS-2);y<=Math.min(GR-1,p.y/GS+2);y++)for(let x=Math.max(0,p.x/GS-2);x<=Math.min(GC-1,p.x/GS+2);x++)if(Math.hypot(x*GS-p.x,y*GS-p.y)<10)blocked[y*GC+x]=1;
+  for(let p of [...other,...line])for(let y=Math.max(0,p.y/GS-2);y<=Math.min(GR-1,p.y/GS+2);y++)for(let x=Math.max(0,p.x/GS-2);x<=Math.min(GC-1,p.x/GS+2);x++)if(Math.hypot(x*GS-p.x,y*GS-p.y)<10)blocked[y*GC+x]=1;
   let start=nav.main?.inner.index;if(start==null||blocked[start])return false;
   let seen=new Uint8Array(nav.n),q=new Int32Array(nav.n),tail=0;seen[start]=1;q[tail++]=start;
   for(let head=0;head<tail;head++)for(let j of nav.neighbors(q[head]))if(!blocked[j]&&!seen[j]){seen[j]=1;q[tail++]=j}
