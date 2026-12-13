@@ -628,6 +628,7 @@ function allowedDepartments(zone){return zone==='Strefa Damska'?[0]:zone==='Stre
 function replenishmentAvailable(zone){
  let stock=Object.values(U().stock),use=Array.from({length:5},()=>({garment:0,accessory:0,shoe:0})),allowed=allowedDepartments(zone);
  for(let p of stock)use[p.dep][furnitureCategory(p)]+=p.floor+(p.fitting||0);
+ if(stock.reduce((n,p)=>n+p.floor+(p.fitting||0),0)>=salesCapacity())return false;
  return stock.some(p=>allowed.includes(p.dep)&&p.back-(p.untagged||0)-transferOutstanding(p.key)>0&&p.floor<16&&use[p.dep][furnitureCategory(p)]<furnitureCapacity(p))
 }
 function taskAvailable(task,p,t,a,r){
@@ -734,7 +735,7 @@ function fittingWork(t,workers){let x=U().support,pile=fittingUnits();if(!pile||
  x.fittingCredit+=workers.reduce((n,p)=>n+taskEfficiency(p,'fitting')*36/12,0);let done=fittingReturn(Math.floor(x.fittingCredit));x.fittingCredit=fittingUnits()?Math.max(0,Math.min(1,x.fittingCredit-done)):0;return done
 }
 function supportStatusHTML(){let s=U(),x=s.support,people=present().filter(p=>assignment(p)?.zone!=='Przerwa'),live=isOpen(game.now)&&!s.pendingDayEnd,main=live?people.filter(p=>workAssignment(p)?.cashier&&!workAssignment(p)?.temporary):[],cash=live?people.filter(p=>workAssignment(p)?.temporary?.startsWith('Kasa Wsparcie')):[],fit=live?people.filter(p=>workAssignment(p)?.temporary==='Wsparcie Przymierzalni'):[];
- return '<p>Oczekujący do kas: <strong>'+num(s.queue)+'</strong> · Obsada główna: '+(main.map(p=>esc(p.name)).join(', ')||'—')+'</p><p>Aktywne wsparcie kas: '+(cash.map(p=>esc(p.name)+' ('+esc(workAssignment(p).temporary)+(x.cover===p.id?' – zastępstwo kasy głównej':'')+')').join(', ')||'brak')+'</p><p>Towar w przymierzalniach: '+fittingUnits()+' szt. · Aktywne wsparcie: '+(fit.map(p=>esc(p.name)).join(', ')||'brak')+'</p><p><strong>Aktualne zadania:</strong></p>'+table(['Pracownik','Wykonuje teraz'],people.map(p=>{let a=workAssignment(p),r=flowRecord(p,game.now);return [esc(p.name),esc(a?.temporary||a?.activeTask||(a?.cashier?'Obsługa kasy':a?.zone||'Bez przydziału'))+(a?.counting?' · '+(r?.counted?.length||0)+' / '+game.cash+' kas':'')]}))+(x.events.length?'<details><summary>Ostatnie wezwania i powroty</summary>'+x.events.slice(-8).reverse().map(e=>'<p><small>'+isoDay(e.time)+' '+hm(minutes(e.time))+'</small> · '+esc(e.name)+' – '+esc(e.action)+' ('+esc(e.reason)+')</p>').join('')+'</details>':'')
+ return '<p>Oczekujący do kas: <strong>'+num(s.queue)+'</strong> · Obsada główna: '+(main.map(p=>esc(p.name)).join(', ')||'—')+'</p><p>Aktywne wsparcie kas: '+(cash.map(p=>esc(p.name)+' ('+esc(workAssignment(p).temporary)+(x.cover===p.id?' – zastępstwo kasy głównej':'')+')').join(', ')||'brak')+'</p><p>Towar w przymierzalniach: '+fittingUnits()+' szt. · Aktywne wsparcie: '+(fit.map(p=>esc(p.name)).join(', ')||'brak')+'</p><p><strong>Aktualne zadania:</strong></p>'+table(['Pracownik','Wykonuje teraz'],people.map(p=>{let a=workAssignment(p),r=flowRecord(p,game.now);return [esc(p.name),esc(a?.temporary||a?.activeTask||(a?.cashier?'Obsługa kasy':a?.zone||'Bez przydziału'))+(a?.counting?' · '+(r?.counted?.length||0)+' / '+game.cash+' kas'+(countSlots(game.now,people).has(p.id)?' · kasa '+(countSlots(game.now,people).get(p.id)+1):' · oczekuje na zwolnienie stanowiska'):'')]}))+(x.events.length?'<details><summary>Ostatnie wezwania i powroty</summary>'+x.events.slice(-8).reverse().map(e=>'<p><small>'+isoDay(e.time)+' '+hm(minutes(e.time))+'</small> · '+esc(e.name)+' – '+esc(e.action)+' ('+esc(e.reason)+')</p>').join('')+'</details>':'')
 }
 function supportPanel(){return '<div class="section"><h3>Bieżące wsparcie stref</h3><div id="rms-support-live">'+supportStatusHTML()+'</div><p class="muted">Wsparcie działa tylko podczas otwarcia. Przerwa ma pierwszeństwo, następnie kasy, następnie przymierzalnie. Oddelegowanie nie zmienia zapisanego planu dnia.</p></div>'}
 
@@ -750,7 +751,7 @@ function tick(t){
  let groups=new Map();for(let w of stockWorkers){let key=['Strefa Damska','Strefa Męska','Strefa Dziecięca'].includes(w.zone)?w.zone:'Salon';groups.set(key,(groups.get(key)||0)+w.eff)}
  let candidates=stock.filter(x=>x.back>(x.untagged||0)).sort((a,b)=>a.floor-b.floor);
  for(let [zone,eff] of [...groups.entries()].sort((a,b)=>Number(a[0]==='Salon')-Number(b[0]==='Salon'))){
-  let allowed=zone==='Salon'?[0,1,2,3,4]:zone==='Strefa Damska'?[0]:zone==='Strefa Męska'?[1]:[2,3,4],move=Math.min(globalFree,Math.floor(eff*4*warehouseEfficiency()));
+  let allowed=allowedDepartments(zone),credits=s.taskFlow.stockCredit??={},raw=(credits[zone]||0)+eff*4*warehouseEfficiency(),move=Math.min(globalFree,Math.floor(raw));credits[zone]=raw-Math.floor(raw);
   for(let p of candidates){if(move<=0)break;if(!allowed.includes(p.dep))continue;let q=Math.min(move,Math.max(0,p.back-(p.untagged||0)-transferOutstanding(p.key)),Math.max(0,16-p.floor),Math.max(0,floorCapacityFor(p.dep)-deptUse[p.dep]),Math.max(0,furnitureCapacity(p)-typeUse[p.dep][furnitureCategory(p)])),cl=Math.min(q,p.backClipped);typeUse[p.dep][furnitureCategory(p)]+=q;deptUse[p.dep]+=q;p.back-=q;p.floor+=q;p.backClipped-=cl;p.floorClipped+=cl;move-=q;globalFree-=q}
  }
 
