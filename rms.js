@@ -705,7 +705,7 @@ function workAssignment(p,t=game.now){
 }
 function cashierSlots(t,people=present(t)){
  let usable=Math.max(0,game.cash-((U().effects['Awaria terminala']||0)>t?1:0));
- return new Map(people.filter(p=>workAssignment(p,t)?.cashier).sort((a,b)=>Number(!!workAssignment(a,t)?.temporary)-Number(!!workAssignment(b,t)?.temporary)||a.name.localeCompare(b.name,'pl')||String(a.id).localeCompare(String(b.id))).slice(0,usable).map((p,i)=>[p.id,i]))
+ return new Map(people.filter(p=>workAssignment(p,t)?.cashier).sort((a,b)=>Number(!!workAssignment(a,t)?.temporary)-Number(!!workAssignment(b,t)?.temporary)||(workAssignment(a,t)?.temporary&&workAssignment(b,t)?.temporary?supportRank(a,t)-supportRank(b,t):0)||a.name.localeCompare(b.name,'pl')||String(a.id).localeCompare(String(b.id))).slice(0,usable).map((p,i)=>[p.id,i]))
 }
 function countSlots(t,people=present(t),create=false){
  let occupied=new Set(cashierSlots(t,people).values()),out=new Map(),counting=people.filter(p=>workAssignment(p,t)?.counting).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
@@ -740,21 +740,24 @@ function supportDecision(t,people=present(t)){
  let maxSupport=Math.max(0,limit-main.length),seen=new Set(),ranks=new Set();
  x.cash=x.cash.filter(id=>{let p=byId.get(id),rank=p?supportRank(p,t):Infinity;if(!p||!Number.isFinite(rank)||seen.has(id)||ranks.has(rank))return false;seen.add(id);ranks.add(rank);return true}).sort((a,b)=>supportRank(byId.get(a),t)-supportRank(byId.get(b),t)).slice(0,maxSupport);
  let q=Math.max(0,s.queue||0),oldCover=x.cover;x.cover=null;
- function addCash(){if(x.cash.length>=maxSupport)return false;let used=new Set(x.cash.map(id=>supportRank(byId.get(id),t))),p=candidates.find(p=>!x.cash.includes(p.id)&&!used.has(supportRank(p,t)));if(!p)return false;x.cash.push(p.id);x.cash.sort((a,b)=>supportRank(byId.get(a),t)-supportRank(byId.get(b),t));x.lastCall=t;x.stagnant=0;x.grew=false;return true}
- if(!main.length&&maxSupport>0){if(!x.cash.length)addCash();x.cover=x.cash[0]||null}
- if(main.length&&oldCover&&q<=1)x.cash=x.cash.filter(id=>id!==oldCover);
- if(q<=1&&x.low>=2)x.cash=x.cover?[x.cover]:[];
- let staffed=main.length+x.cash.length,additional=x.cash.length-(x.cover?1:0);
- if(q>=3&&x.cash.length<maxSupport){
-  if(additional===0&&staffed>0)addCash();
-  else if(staffed>0&&(x.lastCall==null||t-x.lastCall>=Q)&&(x.grew||x.stagnant>=2))addCash();
+ function addCash(p){
+  if(!p||x.cash.length>=maxSupport||x.cash.includes(p.id)||x.cash.some(id=>supportRank(byId.get(id),t)===supportRank(p,t)))return false;
+  x.cash.push(p.id);x.cash.sort((a,b)=>supportRank(byId.get(a),t)-supportRank(byId.get(b),t));return true
  }
+ // Emergency cover prevents an unstaffed main register, independently of queue thresholds.
+ if(!main.length&&maxSupport>0){if(!x.cash.length)addCash(candidates[0]);x.cover=x.cash[0]||null}
+ if(main.length&&oldCover&&byId.has(oldCover)&&q<3*supportRank(byId.get(oldCover),t))x.cash=x.cash.filter(id=>id!==oldCover);
+ // Keep called staff until the queue is reduced; release after two quiet simulation ticks.
+ if(q<=1&&x.low>=2)x.cash=x.cover?[x.cover]:[];
+ // Each rank has its own absolute threshold, independent of growth or earlier calls.
+ for(let p of candidates){if(q>=3*supportRank(p,t))addCash(p)}
+
  let cashIds=new Set([...mainIds,...x.cash]),fitMain=available.filter(p=>!cashIds.has(p.id)&&assignment(p,t)?.zone==='Strefa Przymierzalni'),fitPool=available.filter(p=>!cashIds.has(p.id)&&assignment(p,t)?.zone!=='Strefa Przymierzalni'&&assignment(p,t)?.tasks?.includes('Wsparcie Przymierzalni')).sort((a,b)=>a.name.localeCompare(b.name,'pl')||String(a.id).localeCompare(String(b.id)));
  let high=Math.max(8,game.fit*3),low=Math.max(2,game.fit),busy=s.customers>=Math.max(6,game.fit*2),pile=fittingUnits();
  if(x.fitting&&!fitPool.some(p=>p.id===x.fitting))x.fitting=null;
  if(x.fitting&&pile<=low)x.fitting=null;
  if(!x.fitting&&busy&&pile>=high&&fitPool.length)x.fitting=fitPool[0].id;
- for(let id of x.cash.filter(id=>!beforeCash.includes(id)))supportEvent(t,byId.get(id),'Wezwanie do kas',id===x.cover?'Zastępstwo kasy głównej':'Kolejka');
+ for(let id of x.cash.filter(id=>!beforeCash.includes(id)))supportEvent(t,byId.get(id),'Wezwanie do kas',id===x.cover?'Zastępstwo kasy głównej':'Kolejka: '+q+' klientów (próg '+3*supportRank(byId.get(id),t)+')');
  for(let id of beforeCash.filter(id=>!x.cash.includes(id))){let p=s.staff.find(p=>p.id===id);if(p)supportEvent(t,p,'Koniec wsparcia kas','Powrót do planu lub przerwa / koniec zmiany')}
  if(x.fitting!==beforeFit){if(beforeFit){let p=s.staff.find(p=>p.id===beforeFit);if(p)supportEvent(t,p,'Koniec wsparcia przymierzalni','Powrót do planu lub brak dostępności')}if(x.fitting)supportEvent(t,byId.get(x.fitting),'Wezwanie do przymierzalni','Duży ruch i zalegający towar')}
  return x
@@ -766,7 +769,7 @@ function fittingWork(t,workers){let x=U().support,pile=fittingUnits();if(!pile||
 function supportStatusHTML(){let s=U(),x=s.support,people=present().filter(p=>assignment(p)?.zone!=='Przerwa'),live=isOpen(game.now)&&!s.pendingDayEnd,main=live?people.filter(p=>workAssignment(p)?.cashier&&!workAssignment(p)?.temporary):[],cash=live?people.filter(p=>workAssignment(p)?.temporary?.startsWith('Kasa Wsparcie')):[],fit=live?people.filter(p=>workAssignment(p)?.temporary==='Wsparcie Przymierzalni'):[];
  return '<p>Oczekujący do kas: <strong>'+num(s.queue)+'</strong> · Obsada główna: '+(main.map(p=>esc(p.name)).join(', ')||'—')+'</p><p>Aktywne wsparcie kas: '+(cash.map(p=>esc(p.name)+' ('+esc(workAssignment(p).temporary)+(x.cover===p.id?' – zastępstwo kasy głównej':'')+')').join(', ')||'brak')+'</p><p>Towar w przymierzalniach: '+fittingUnits()+' szt. · Aktywne wsparcie: '+(fit.map(p=>esc(p.name)).join(', ')||'brak')+'</p><p><strong>Aktualne zadania:</strong></p>'+table(['Pracownik','Wykonuje teraz'],people.map(p=>{let a=workAssignment(p),r=flowRecord(p,game.now);return [esc(p.name),esc(a?.temporary||a?.activeTask||(a?.cashier?'Obsługa kasy':a?.zone||'Bez przydziału'))+(a?.counting?' · '+(r?.counted?.length||0)+' / '+game.cash+' kas'+(countSlots(game.now,people).has(p.id)?' · kasa '+(countSlots(game.now,people).get(p.id)+1):' · oczekuje na zwolnienie stanowiska'):'')]}))+(x.events.length?'<details><summary>Ostatnie wezwania i powroty</summary>'+x.events.slice(-8).reverse().map(e=>'<p><small>'+isoDay(e.time)+' '+hm(minutes(e.time))+'</small> · '+esc(e.name)+' – '+esc(e.action)+' ('+esc(e.reason)+')</p>').join('')+'</details>':'')
 }
-function supportPanel(){return '<div class="section"><h3>Bieżące wsparcie stref</h3><div id="rms-support-live">'+supportStatusHTML()+'</div><p class="muted">Wsparcie działa tylko podczas otwarcia. Przerwa ma pierwszeństwo, następnie kasy, następnie przymierzalnie. Oddelegowanie nie zmienia zapisanego planu dnia.</p></div>'}
+function supportPanel(){return '<div class="section"><h3>Bieżące wsparcie stref</h3><div id="rms-support-live">'+supportStatusHTML()+'</div><p class="muted">Wsparcie działa tylko podczas otwarcia: kasa wsparcie 2 od 6 oczekujących, 3 od 9, 4 od 12; każda kolejna od 3 klientów więcej. Po rozładowaniu kolejki (0–1 oczekujących przez dwa kroki symulacji) pracownik wraca do planu. W razie braku obsady kasy głównej możliwe jest zastępstwo. Przerwa ma pierwszeństwo, następnie kasy, następnie przymierzalnie. Oddelegowanie nie zmienia zapisanego planu dnia.</p></div>'}
 
 function tick(t){
  let s=U(),m=minutes(t),l=ledger(t);if(m===0)daily(t);if(s.closed)return;if(s.orders.some(o=>!o.done&&!o.batchId&&o.qty>0&&dayStart(o.at)<=dayStart(t)))deliver(t);
@@ -808,6 +811,7 @@ function tick(t){
  if(s.saleHistory.length&&Math.random()<.0015)createComplaint(t);
  if(Math.random()<.004&&stock.some(p=>p.floor>0)){let p=pick(stock.filter(p=>p.floor>0));if(Math.random()<.55&&p.sold>0){let idx=s.saleHistory.findLastIndex(x=>x.key===p.key);if(idx>=0){let receipt=s.saleHistory.splice(idx,1)[0];p.floor++;p.returns++;l.revenue-=receipt.gross/100/1.23;l.cogs-=receipt.cost}}else{let clipped=p.floorClipped>0&&Math.random()<p.floorClipped/Math.max(1,p.floor);if(!clipped||Math.random()<.2){if(clipped)p.floorClipped--;p.floor--;p.missing=(p.missing||0)+1}}}
 }finally{executionSnapshot=null}
+ if(isOpen(t))supportDecision(t,present(t));
 }
 
 function centralAudit(t){let s=U(),result=Math.round(clamp(s.satisfaction*.55+s.reputation*.3+(rolling(t).margin??0)*.15-scheduleAuditPenalty(t)-revisionPenalty(t)-inspectionPenalty(t)-deliveryAuditPenalty(t)-cartonAuditPenalty(t)-promoSignAuditPenalty(t),0,100));s.reports.push('Audyt '+isoDay(t)+': '+result+'%'+(scheduleAuditPenalty(t)?' · kara za nieterminową publikację grafików: −'+num(scheduleAuditPenalty(t))+' pkt':'')+(deliveryAuditPenalty(t)?' · pominięte dostawy: −'+num(deliveryAuditPenalty(t))+' pkt':'')+(cartonAuditPenalty(t)?' · zalegające kartony: −'+num(cartonAuditPenalty(t))+' pkt':'')+(promoSignAuditPenalty(t)?' · nieaktualne oznaczenia promocji: −'+num(promoSignAuditPenalty(t))+' pkt':''));note('Centrala: audyt '+result+'%.');if(result<50&&Math.random()<.5){let manager=active().find(x=>x.role===0);if(manager&&!familyProtected(manager,t)){endEmployment(manager,t,'Zakończenie współpracy przez centralę')}}if(result<40&&Math.random()<.5){let team=active().filter(x=>x.role===1&&!familyProtected(x,t));team.slice(0,Math.floor(team.length/2)).forEach(x=>{endEmployment(x,t,'Zakończenie współpracy przez centralę')})}}
