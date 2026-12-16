@@ -734,7 +734,7 @@ function visualQueueLength(t){
  if(agentGame!==game||!agentPlan||visualDay!==isoDay(t)||!isOpen(t)||U().pendingDayEnd)return 0;
  let count=0;for(let a of customerNodes.values())if(!a.exiting&&a.state==='cash-wait')count++;return count;
 }
-function supportQueueLength(t){return Math.max(0,U().queue||0,visualQueueLength(t))}
+function supportQueueLength(t){return visualQueueLength(t)}
 function supportRegisterBusy(id,t){
  if(agentGame!==game||visualDay!==isoDay(t))return false;
  let slot=visualCash.get(id);return slot!==undefined&&[...customerNodes.values()].some(a=>!a.exiting&&a.state==='cash'&&a.cashSlot===slot);
@@ -753,14 +753,13 @@ function supportDecision(t,people=present(t)){
  let candidates=available.filter(p=>Number.isFinite(supportRank(p,t))).sort((a,b)=>supportRank(a,t)-supportRank(b,t)||a.name.localeCompare(b.name,'pl')||String(a.id).localeCompare(String(b.id)));
  let maxSupport=Math.max(0,limit-main.length),seen=new Set(),ranks=new Set();
  x.cash=x.cash.filter(id=>{let p=byId.get(id),rank=p?supportRank(p,t):Infinity;if(!p||!Number.isFinite(rank)||seen.has(id)||ranks.has(rank))return false;seen.add(id);ranks.add(rank);return true}).sort((a,b)=>supportRank(byId.get(a),t)-supportRank(byId.get(b),t)).slice(0,maxSupport);
- let q=supportQueueLength(t),oldCover=x.cover;x.cover=null;
+ let q=supportQueueLength(t);x.cover=null;
+ if(x.cashPolicy!==2){x.cash=x.cash.filter(id=>q>=3*supportRank(byId.get(id),t)||supportRegisterBusy(id,t));x.cashPolicy=2;}
  function addCash(p){
   if(!p||x.cash.length>=maxSupport||x.cash.includes(p.id)||x.cash.some(id=>supportRank(byId.get(id),t)===supportRank(p,t)))return false;
   x.cash.push(p.id);x.cash.sort((a,b)=>supportRank(byId.get(a),t)-supportRank(byId.get(b),t));return true
  }
- // Emergency cover prevents an unstaffed main register, independently of queue thresholds.
- if(!main.length&&maxSupport>0){if(!x.cash.length)addCash(candidates[0]);x.cover=x.cash[0]||null}
- if(main.length&&oldCover&&byId.has(oldCover)&&q<=supportRank(byId.get(oldCover),t)-1&&!supportRegisterBusy(oldCover,t))x.cash=x.cash.filter(id=>id!==oldCover);
+ // No automatic main-register replacement: all support calls require their exact queue threshold.
  // Each support rank has a separate closing threshold. Finish an already
  // assigned customer, but stop accepting new customers while closing.
  x.cash=x.cash.filter(id=>id===x.cover||q>supportRank(byId.get(id),t)-1||supportRegisterBusy(id,t));
@@ -785,7 +784,7 @@ function fittingWork(t,workers){let x=U().support,pile=fittingUnits();if(!pile||
 function supportStatusHTML(){let s=U(),x=s.support,people=present().filter(p=>assignment(p)?.zone!=='Przerwa'),live=isOpen(game.now)&&!s.pendingDayEnd,main=live?people.filter(p=>workAssignment(p)?.cashier&&!workAssignment(p)?.temporary):[],cash=live?people.filter(p=>workAssignment(p)?.temporary?.startsWith('Kasa Wsparcie')):[],fit=live?people.filter(p=>workAssignment(p)?.temporary==='Wsparcie Przymierzalni'):[];
  return '<p>Oczekujący do kas: <strong>'+num(supportQueueLength(game.now))+'</strong> · Obsada główna: '+(main.map(p=>esc(p.name)).join(', ')||'—')+'</p><p>Aktywne wsparcie kas: '+(cash.map(p=>esc(p.name)+' ('+esc(workAssignment(p).temporary)+(x.cover===p.id?' – zastępstwo kasy głównej':'')+')').join(', ')||'brak')+'</p><p>Towar w przymierzalniach: '+fittingUnits()+' szt. · Aktywne wsparcie: '+(fit.map(p=>esc(p.name)).join(', ')||'brak')+'</p><p><strong>Aktualne zadania:</strong></p>'+table(['Pracownik','Wykonuje teraz'],people.map(p=>{let a=workAssignment(p),r=flowRecord(p,game.now);return [esc(p.name),esc(a?.temporary||a?.activeTask||(a?.cashier?'Obsługa kasy':a?.zone||'Bez przydziału'))+(a?.counting?' · '+(r?.counted?.length||0)+' / '+game.cash+' kas'+(countSlots(game.now,people).has(p.id)?' · kasa '+(countSlots(game.now,people).get(p.id)+1):' · oczekuje na zwolnienie stanowiska'):'')]}))+(x.events.length?'<details><summary>Ostatnie wezwania i powroty</summary>'+x.events.slice(-8).reverse().map(e=>'<p><small>'+isoDay(e.time)+' '+hm(minutes(e.time))+'</small> · '+esc(e.name)+' – '+esc(e.action)+' ('+esc(e.reason)+')</p>').join('')+'</details>':'')
 }
-function supportPanel(){return '<div class="section"><h3>Bieżące wsparcie stref</h3><div id="rms-support-live">'+supportStatusHTML()+'</div><p class="muted">Wsparcie działa tylko podczas otwarcia: kasa wsparcie 2 od 6 oczekujących, 3 od 9, 4 od 12; każda kolejna od 3 klientów więcej. Wsparcie 2 kończy pracę przy 0–1 oczekujących, wsparcie 3 przy 0–2, wsparcie 4 przy 0–3 itd. Po dokończeniu obsługi bieżącego klienta pracownik wraca do planu bez przyjmowania kolejnych klientów. W razie braku obsady kasy głównej możliwe jest zastępstwo. Przerwa ma pierwszeństwo, następnie kasy, następnie przymierzalnie. Oddelegowanie nie zmienia zapisanego planu dnia.</p></div>'}
+function supportPanel(){return '<div class="section"><h3>Bieżące wsparcie stref</h3><div id="rms-support-live">'+supportStatusHTML()+'</div><p class="muted">Wsparcie działa tylko podczas otwarcia: kasa wsparcie 2 od 6 oczekujących, 3 od 9, 4 od 12; każda kolejna od 3 klientów więcej. Wsparcie 2 kończy pracę przy 0–1 oczekujących, wsparcie 3 przy 0–2, wsparcie 4 przy 0–3 itd. Po dokończeniu obsługi bieżącego klienta pracownik wraca do planu bez przyjmowania kolejnych klientów. Liczą się wyłącznie klienci oczekujący na makiecie (bez osób już obsługiwanych). Brak obsady kasy głównej nie obniża progów wezwania. Przerwa ma pierwszeństwo, następnie kasy, następnie przymierzalnie. Oddelegowanie nie zmienia zapisanego planu dnia.</p></div>'}
 
 function tick(t){
  let s=U(),m=minutes(t),l=ledger(t);if(m===0)daily(t);if(s.closed)return;if(s.orders.some(o=>!o.done&&!o.batchId&&o.qty>0&&dayStart(o.at)<=dayStart(t)))deliver(t);
