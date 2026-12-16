@@ -1140,7 +1140,7 @@ function rerouteAgent(a,nav,people){
 function fixedOccupant(a){
  if(a.yielding)return false;
  if(a.employee)return !a.path.length&&((String(a.zone||'').startsWith('cash:')||String(a.zone||'').startsWith('count:'))||a.wcState==='inside'||a.fitPhase==='clean');
- return (a.queueJoined&&['cash-wait','fit-wait'].includes(a.state))||!a.path.length&&['cash','fit','drop'].includes(a.state)
+ return (a.queueJoined&&!a.path.length&&['cash-wait','fit-wait'].includes(a.state))||!a.path.length&&['cash','fit','drop'].includes(a.state)
 }
 function priorityOf(a){
  return (a.exiting||a.zone==='Wyjście'?50:a.state==='fit-out'||a.wcState==='leaving'?40:String(a.zone||'').startsWith('cash:')||a.state==='cash'||a.state==='fit'?20:0)+(a.blockedFor||0)*2
@@ -1200,7 +1200,7 @@ function moveCrowd(dt,nav,people=allAgents()){
   if(result.moved>1)a.lastProgress=motionClock;
   if(result.blocker){
    a.blockedFor+=dt;
-   if(a.queueJoined&&['cash-wait','fit-wait'].includes(a.state)){if(a.blockedFor>=.65&&motionClock>=a.retryAt&&budget>0){budget--;a.retryAt=motionClock+.6;tryResolveBlock(a,result.blocker,nav,people)}continue}
+   if(a.queueJoined&&a.state==='fit-wait'){if(a.blockedFor>=.65&&motionClock>=a.retryAt&&budget>0){budget--;a.retryAt=motionClock+.6;tryResolveBlock(a,result.blocker,nav,people)}continue}
    if(a.blockedFor>=.25&&motionClock>=a.retryAt&&budget>0){
     budget--;a.retryAt=motionClock+.45;
     if(a.yielding){
@@ -1325,7 +1325,41 @@ function maintainCustomerQueue(queue,lane,nav){
   if(goAgent(a,p,nav)){a.queueIndex=rank;a.queueJoined=false}
  }
 }
-function customerState(a,state,t){a.state=state;a.until=null;a.next=t;a.goal=null;a.waitSince=t;a.queueIndex=null;a.queueJoined=false}
+// Cash queue: FIFO admission, one reserved position per customer, no overtaking.
+let cashQueueSequence=0;
+function cashQueueRoute(a,p,nav,people=allAgents()){
+ if(!p||!freePersonPoint(p,bodyRadius(a),a,true,people))return false;
+ let mask=occupiedByPeople(a,nav,people);
+ for(let anchor of safeAnchors(a,nav,mask,people)){
+  let path=routePoints(nav,anchor,p,mask);if(path===null)continue;
+  installRoute(a,anchor,path);a.goal=p;a.yielding=false;a.yieldFor=null;a.blockedFor=0;a.retryAt=0;return true;
+ }
+ return false;
+}
+function maintainCashQueue(queue,lane,nav){
+ let people=allAgents();
+ for(let [rank,a] of queue.entries()){
+  if(a.queueIndex!=null&&atQueueSpot(a,lane[a.queueIndex]))a.queueJoined=true;
+  let previous=queue[rank-1];
+  // A newcomer may approach only once the customer ahead has reached a reserved place.
+  if(previous&&(previous.queueIndex==null||!atQueueSpot(previous,lane[previous.queueIndex])))continue;
+  if(a.queueIndex!=null){
+   if(!atQueueSpot(a,lane[a.queueIndex])||a.queueIndex<=rank)continue;
+   let next=a.queueIndex-1,p=lane[next];
+   if(queue.some(b=>b!==a&&b.queueIndex===next))continue;
+   if(cashQueueRoute(a,p,nav,people)){a.queueIndex=next;a.queueJoined=false}
+   continue;
+  }
+  let next=previous?previous.queueIndex+1:0;
+  if(next>=lane.length||queue.some(b=>b!==a&&b.queueIndex===next))continue;
+  if(cashQueueRoute(a,lane[next],nav,people)){a.queueIndex=next;a.queueJoined=false}
+ }
+}
+function customerState(a,state,t){a.state=state;a.until=null;a.next=t;a.goal=null;a.waitSince=t;a.queueIndex=null;a.queueJoined=false;
+ if(state==='cash-wait'){a.cashQueueOrder=++cashQueueSequence;a.cashPatience=0;a.cashPatienceAt=t;
+ // Finish at most the current walking segment, not the old browsing route.
+ a.path=a.path.slice(0,1);a.yielding=false;a.yieldFor=null;a.blockedFor=0}
+}
 function customerExit(a,t,nav){customerState(a,'exit',t);a.exiting=true;goAgent(a,nav.main.outer,nav)}
 function customerBrowse(a,t,nav){customerState(a,'browse',t);goAgent(a,randomAgentPoint('Salon',nav,a),nav);a.next=t+60000*(3+Math.floor(visualRandom()*7))}
 function customerAfterFitting(a,t,nav){let roll=visualRandom();if(roll<.55)customerState(a,'cash-wait',t);else if(roll<.84)customerBrowse(a,t,nav);else customerExit(a,t,nav)}
@@ -1337,13 +1371,18 @@ function updateCustomers(g,nav,t){
  live=[...customerNodes.values()].filter(a=>!a.exiting);for(let k=live.length;k<desired;k++){let id=++customerSequence,a=makeAgent(g,'c'+id,nav.main.outer,false);if(!a)break;customerNodes.set(id,a);customerBrowse(a,t,nav)}
  let openCash=activeVisualCash(nav),reservedCash=new Set(),occupiedCabins=new Set();
  for(let a of customerNodes.values()){
-  if(a.cashSlot!=null&&a.state==='cash'){if(!openCash.includes(a.cashSlot)){a.cashSlot=null;customerState(a,open?'cash-wait':'exit',t);if(!open)customerExit(a,t,nav)}else reservedCash.add(a.cashSlot)}
+  if(a.cashSlot!=null&&a.state==='cash'){if(!openCash.includes(a.cashSlot)){a.cashSlot=null;let order=a.cashQueueOrder,patience=a.cashPatience;customerState(a,open?'cash-wait':'exit',t);if(open){a.cashQueueOrder=order??a.cashQueueOrder;a.cashPatience=patience||0}else customerExit(a,t,nav)}else reservedCash.add(a.cashSlot)}
   if(a.cashSlot!=null&&a.exiting){let point=nav.stations[a.cashSlot]?.customer;if(point&&Math.hypot(a.pos.x-point.x,a.pos.y-point.y)<14)reservedCash.add(a.cashSlot);else a.cashSlot=null}
   if(a.cabin!=null)occupiedCabins.add(a.cabin)
  }
  for(let a of customerNodes.values()){
   if(a.exiting)continue;
-  if((a.state==='cash-wait'||a.state==='fit-wait')&&t-a.waitSince>=35*60000){customerExit(a,t,nav);continue}
+  if(a.state==='cash-wait'){
+   let elapsed=Math.max(0,t-(a.cashPatienceAt??t));a.cashPatienceAt=t;
+   // Do not penalize customers for navigation delays while a register is free.
+   if(!openCash.some(i=>!reservedCash.has(i)))a.cashPatience=(a.cashPatience||0)+elapsed;
+   if(a.cashPatience>=35*60000){customerExit(a,t,nav);continue}
+  }else if(a.state==='fit-wait'&&t-a.waitSince>=35*60000){customerExit(a,t,nav);continue}
   if(a.state==='browse'&&arrivedAgent(a)&&a.pos.door){goAgent(a,randomAgentPoint('Salon',nav,a),nav);continue}
   if(a.state==='browse'&&arrivedAgent(a)&&t>=a.next){
    let roll=visualRandom();if(roll<.22&&nav.cabins.length&&!a.tried){a.tried=true;customerState(a,'fit-wait',t)}
@@ -1355,18 +1394,23 @@ function updateCustomers(g,nav,t){
   if(a.state==='drop'&&arrivedAgent(a)){if(a.until==null)a.until=t+60000;if(t>=a.until)customerAfterFitting(a,t,nav)}
  }
 
- let waiting=state=>[...customerNodes.values()].filter(a=>a.state===state&&!a.exiting).sort((a,b)=>a.waitSince-b.waitSince||a.serial-b.serial),cashQ=waiting('cash-wait'),fitQ=waiting('fit-wait'),cashLane=customerQueueLane(nav,'cash'),fitLane=customerQueueLane(nav,'fit');
+ let waiting=state=>[...customerNodes.values()].filter(a=>a.state===state&&!a.exiting).sort((a,b)=>state==='cash-wait'?(a.cashQueueOrder??a.serial)-(b.cashQueueOrder??b.serial):a.waitSince-b.waitSince||a.serial-b.serial),cashQ=waiting('cash-wait'),fitQ=waiting('fit-wait'),cashLane=customerQueueLane(nav,'cash'),fitLane=customerQueueLane(nav,'fit');
  // Only the first person in each line may be called forward. Multiple free
  // desks never let a follower jump over the head.
- if(open&&queueHeadReady(cashQ[0],cashLane)){
-  let a=cashQ[0],slot=openCash.find(i=>!reservedCash.has(i));
-  if(slot!==undefined&&goAgent(a,nav.stations[slot].customer,nav)){customerState(a,'cash',t);a.goal=nav.stations[slot].customer;a.cashSlot=slot;reservedCash.add(slot)}
+ if(open){
+  // The oldest waiting customer has exclusive priority. Try every free register
+  // with a collision-aware route; do not require arrival at an exact queue pixel.
+  for(let a of cashQ){
+   let slot=openCash.filter(i=>!reservedCash.has(i)).find(i=>cashQueueRoute(a,nav.stations[i].customer,nav));
+   if(slot===undefined)break;
+   customerState(a,'cash',t);a.goal=nav.stations[slot].customer;a.cashSlot=slot;reservedCash.add(slot);
+  }
  }
  if(open&&queueHeadReady(fitQ[0],fitLane)){
   let a=fitQ[0],free=nav.cabins.map((c,i)=>i).filter(i=>!occupiedCabins.has(i)&&nav.cabins[i].inside&&!([...agentNodes.values()].some(w=>w.fitPhase==='clean'&&w.goal?.index===nav.cabins[i].inside.index||nav.inRect(w.pos,nav.cabins[i].fixture))));
   if(free.length){let i=free[Math.floor(visualRandom()*free.length)];if(goAgent(a,nav.cabins[i].inside,nav)){customerState(a,'fit',t);a.goal=nav.cabins[i].inside;a.cabin=i;occupiedCabins.add(i)}}
  }
- maintainCustomerQueue(waiting('cash-wait'),cashLane,nav);maintainCustomerQueue(waiting('fit-wait'),fitLane,nav);
+ maintainCashQueue(waiting('cash-wait'),cashLane,nav);maintainCustomerQueue(waiting('fit-wait'),fitLane,nav);
  let labels={browse:'Na salonie','cash-wait':'Kolejka do kas',cash:'Przy kasie','fit-wait':'Kolejka do przymierzalni',fit:'Przymierzanie','fit-out':'Opuszcza kabinę',drop:'Odkłada towar',exit:'Wychodzi'};for(let a of customerNodes.values())a.title.textContent='Klient · '+(labels[a.state]||'Na salonie')
 }
 
