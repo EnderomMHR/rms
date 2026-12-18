@@ -220,14 +220,88 @@ function hrPanel(){let rows=active().flatMap(p=>p.leaveRequests.filter(r=>r.stat
  return '<div class="section"><h3>Wnioski urlopowe</h3>'+table(['Pracownik','Termin','Dni','Decyzja'],rows)+'<h3>Urlopy zaległe</h3>'+table(['Pracownik','Do zaplanowania','Zarezerwowane','Działania'],carry.map(({p,b})=>[esc(p.name),b.carry,b.carryReserved,b.carry&&new Date(game.now).getUTCMonth()>=5?bt('Wyznacz urlop','leave-force','data-id="'+p.id+'"'):'—']))+'<p class="muted">Od 1 czerwca można wyznaczyć zaległy urlop. Rozliczenie według najstarszej dostępnej puli. Termin: 30 września.</p></div>'
 }
 function init(){
- initNotifications();if(game.sim){initDelivery(game.sim);initStoreSettings();initSchedulePublication(game.sim);initPromotions(game.sim);ensureContracts(game.sim);for(let p of game.sim.staff)ensureAbsences(p);cleanGeneratedSurnames(game.sim);initModelPrices(game.sim);game.sim.closedDates??={};game.sim.activeDay??=isoDay(game.now);game.sim.pendingDayEnd??=null;game.sim.effects??={};game.sim.reorg??=null;game.sim.auditMonth??='';game.sim.lastReview??=null;game.sim.conflicts??=[];game.sim.needs??={};repairDepartedSchedules(game.sim);return;}
+ initNotifications();if(game.sim){initDelivery(game.sim);initStoreSettings();initSchedulePublication(game.sim);initPromotions(game.sim);ensureContracts(game.sim);for(let p of game.sim.staff)ensureAbsences(p);cleanGeneratedSurnames(game.sim);initModelPrices(game.sim);game.sim.closedDates??={};game.sim.activeDay??=isoDay(game.now);game.sim.pendingDayEnd??=null;game.sim.effects??={};game.sim.reorg??=null;game.sim.auditMonth??='';game.sim.lastReview??=null;game.sim.conflicts??=[];game.sim.needs??={};repairDepartedSchedules(game.sim);if(!game.sim.salesPlans){initSalesPlanning();salesPlan(game.now)}return;}
  game.sim={staff:[person(0,game.manager)],surnameSchema:1,vacancies:[],candidates:[],shifts:{},plans:{},leaders:{},stock:{},modelPrices:{},orders:[],collections:[],customAt:null,ledger:{},hoursUsed:{},last:Math.floor(game.now/Q)*Q,customers:0,queue:0,satisfaction:80,loyalty:45,reputation:80,visits:0,sales:0,transactions:0,losses:0,openingCosts:game.area*420+game.cash*6500+game.fit*2500,lastMonth:'',closed:false,events:[],budget:{},reports:[],lastAudit:null,layoutChanges:[],dailyRequests:[],closedDates:{},activeDay:isoDay(game.now),pendingDayEnd:null,effects:{},reorg:null,auditMonth:'',lastReview:null,conflicts:[],needs:{}};
- initDelivery(game.sim);initStoreSettings();initSchedulePublication(game.sim);initPromotions(game.sim);ensureContracts(game.sim);for(let p of game.sim.staff)ensureAbsences(p);ensureMonth(game.now);
+ initDelivery(game.sim);initStoreSettings();initSchedulePublication(game.sim);initPromotions(game.sim);ensureContracts(game.sim);for(let p of game.sim.staff)ensureAbsences(p);initSalesPlanning();ensureMonth(game.now);
 }
 function ledger(t){let k=isoDay(t);return U().ledger[k]??=( {revenue:0,cogs:0,payroll:0,overhead:0,loss:0,visits:0,transactions:0,hours:0} )}
 function finance(from=-Infinity,to=Infinity){let a={revenue:0,cogs:0,payroll:0,overhead:0,loss:0,visits:0,transactions:0,hours:0};for(let [k,v] of Object.entries(U().ledger)){let t=Date.parse(k);if(t>=from&&t<to)for(let f of Object.keys(a))a[f]+=v[f]||0}a.cost=a.cogs+a.payroll+a.overhead+a.loss;a.profit=a.revenue-a.cost;a.margin=a.revenue?a.profit/a.revenue*100:null;return a}
 function rolling(t=game.now){return finance(Math.max(game.opening,dayStart(addMonths(t,-3))),dayStart(t)+DAY)}
-function budget(t){let k=monthKey(t);if(!U().budget[k]){let prev=new Date(t);prev.setUTCDate(1);prev.setUTCMonth(prev.getUTCMonth()-1);let f=finance(dayStart(+prev),nextMonth(+prev)),traffic=Math.sqrt(game.area)*9;let target=game.area*260;let carry=Object.keys(U().budget).filter(x=>x<k).sort().at(-1);let leftover=carry?Math.max(0,U().budget[carry]-(U().hoursUsed[carry]||0)):0;U().budget[k]=Math.round(350+target/500+f.revenue/1300+traffic*2+leftover)}return U().budget[k]}
+// GUS, monthly retail sales in constant prices, textiles/clothing/footwear, year-on-year %.
+// Source: https://www.podziemieanalityczne.pl/dane/sprzedaz-odziez (GUS, CC BY 4.0).
+// The index is a demand proxy, NOT measured customer footfall. Missing years use neutral 0%.
+const retailHistory={
+ 2017:[7.7,13.2,26.9,12,19.9,13.5,16.7,17.3,32.3,14.1,26.4,24.2],
+ 2018:[21.4,20.7,13,18,8.6,16.9,16.3,15.9,8.9,11.6,18.5,7],
+ 2019:[6.9,2.8,6.8,6.5,-.1,12.9,1.3,7.2,9.1,6.3,4.8,8],
+ 2020:[10.5,13,-49.6,-63.4,-8.2,-3.7,5.3,1.2,-1.7,-9.7,-21.9,-10.9],
+ 2021:[-40.8,12.9,93,75.9,46.1,22.3,15.8,28.6,14.5,29.3,55.8,31.1],
+ 2022:[97.7,2.6,41.9,121.4,17.7,13.2,13.3,8.4,25.2,14.3,18.9,7.2],
+ 2023:[15.8,9.9,1.7,.6,-4.9,-1.9,-4.8,-4.9,-16.3,-1.9,-4.4,-4.1],
+ 2024:[-24.7,-21.5,-15.2,-15.8,-13.5,-19.3,-10.4,-13.6,-12.5,-12.8,-14.7,-12.2],
+ 2025:[8.9,6,6.7,8.4,4.7,11.8,14.7,18.9,20.5,9,12.2,6]
+};
+function historicalRetail(t){let d=new Date(t);return retailHistory[d.getUTCFullYear()-5]?.[d.getUTCMonth()]??null}
+function dayNoise(t,salt=0){let n=(Math.floor(dayStart(t)/DAY)+salt)|0;n=Math.imul(n^(n>>>16),0x45d9f3b);n=Math.imul(n^(n>>>16),0x45d9f3b);return ((n^(n>>>16))>>>0)/4294967296}
+function dailyTrafficFactor(t){
+ let d=new Date(t),m=d.getUTCMonth(),n=d.getUTCDate(),weekday=weekDay(t),pay=n<=10?1.12:n<=15?1.05:n>=24?.94:1;
+ let seasonal=[.82,.81,1,1.06,1.04,1.04,.98,1.05,1.12,1.05,1.13,1.29][m];
+ let holidayBoost=m===11&&n<=23&&n>=15?1.20:m===10&&n>=23&&n<=30?1.20:m===7&&n>=22?1.13:Math.abs(dayStart(t)-(easter(d.getUTCFullYear())-DAY))<=3*DAY?1.13:1;
+ let history=historicalRetail(t),historic=1+clamp((history??0)/100*.35,-.22,.22);
+ return [ .87,.90,.94,.98,1.13,1.33,1.22 ][weekday]*pay*seasonal*holidayBoost*historic*(.88+.24*dayNoise(t,111));
+}
+function initSalesPlanning(){
+ let s=U();if(!s.salesPlans){s.salesPlans={};s.salesBudgetLegacyThrough=monthKey(game.now);let today=dayStart(game.now);s.salesPlanSince=Math.max(dayStart(game.opening),today+(game.now>=dayCutoff(isoDay(today))||s.pendingDayEnd?.date===isoDay(today)?DAY:0))}
+ s.salesBudgetBase??={};s.salesBudgetExtra??={};s.salesPlanSince??=dayStart(game.opening);
+}
+function forecastDailyVisits(t){
+ if(t<dayStart(game.opening)||closedReason(t))return 0;
+ let h=dayBounds(t),sum=0;for(let m=h.from;m<h.to;m+=5)sum+=Math.sqrt(game.area)*(game.location==='Galeria handlowa'?1.25:1)*(m>=960&&m<=1140?1.25:.75)*dailyTrafficFactor(t)*(.6+U().reputation/100)/12;return Math.round(sum);
+}
+function tradingWeight(t){
+ if(t<dayStart(game.opening)||closedReason(t))return 0;
+ let h=dayBounds(t);return Math.max(0,h.to-h.from)/60*dailyTrafficFactor(t);
+}
+function forecastSalesRate(t){
+ // Network target scaled to the shop; bounded adaptation to previous completed trading months.
+ let start=Date.parse(monthKey(t)+'-01'),base=game.area*(game.location==='Galeria handlowa'?1.15:1),from=dayStart(addMonths(start,-3)),gross=0,weight=0,count=0;
+ for(let [key,l] of Object.entries(U().ledger)){let day=Date.parse(key);if(day>=from&&day<start&&day<dayStart(game.now)&&completedTradingDay(day,l)){let w=tradingWeight(day);if(w>0){gross+=Math.max(0,dailyGross(l));weight+=w;count++}}}
+ return count>=12&&weight>0?base*.5+clamp(gross/weight,base*.55,base*1.65)*.5:base;
+}
+function salesPlan(t){
+ initSalesPlanning();let s=U(),k=monthKey(t),start=Date.parse(k+'-01'),end=nextMonth(start),today=dayStart(game.now),p=s.salesPlans[k];
+ if(end<=s.salesPlanSince||end<=dayStart(game.opening))return null;
+ if(!p&&end<=today)return null;
+ if(!p)p=s.salesPlans[k]={rate:forecastSalesRate(t),days:{},total:0};
+ if(end<=today)return p;
+ // Preserve elapsed and already-started daily targets; update future open days after calendar changes.
+ let from=Math.max(start,s.salesPlanSince,dayStart(game.opening)),pending=[];
+ for(let d=from;d<end;d+=DAY){
+  let key=isoDay(d),has=Object.prototype.hasOwnProperty.call(p.days,key);
+  if(has&&(d<today||d===today&&(game.now>=d+dayBounds(d).from*60000||s.pendingDayEnd?.date===key)))continue;
+  if(d<today)continue;
+  let raw=tradingWeight(d)*p.rate*100;pending.push({key,raw,amount:Math.floor(raw)});
+ }
+ // Largest-remainder allocation in integer grosz: exact equality, including rounding.
+ let total=Math.round(pending.reduce((n,x)=>n+x.raw,0)),rest=total-pending.reduce((n,x)=>n+x.amount,0);
+ pending.sort((a,b)=>(b.raw-b.amount)-(a.raw-a.amount)||a.key.localeCompare(b.key));
+ for(let x of pending){p.days[x.key]=x.amount+(rest>0?1:0);rest--}
+ p.total=Object.values(p.days).reduce((a,b)=>a+b,0);return p;
+}
+function salesActual(p){return Object.keys(p?.days||{}).reduce((n,k)=>n+(p.days[k]>0?Math.round(dailyGross(U().ledger[k])*100):0),0)}
+function salesStatus(actual,plan){return plan<=0?'':actual<plan?'miss':actual*100>=plan*105?'gold':'hit'}
+function salesBonusRatio(actual,plan){if(plan<=0)return 0;let r=actual/plan;return r<.9?0:r<1?(r-.9)*.3:Math.min(.25,.03+(r-1)*.65)}
+function budget(t){
+ initSalesPlanning();let s=U(),k=monthKey(t),current=monthKey(game.now),start=Date.parse(k+'-01'),prev=addMonths(start,-1);
+ // Existing current/past budgets are grandfathered. Future plans receive the final bonus only after closing the prior month.
+ if(s.salesBudgetBase[k]==null){
+  if(k<=(s.salesBudgetLegacyThrough||current)&&s.budget[k]!=null)return s.budget[k];
+  s.salesBudgetBase[k]=Math.max(Math.round(350+game.area*260/500+Math.sqrt(game.area)*18),Math.ceil(plannedHours(k)));
+ }
+ let base=s.salesBudgetBase[k],extra=0;
+ if(start<=dayStart(game.now)){let p=s.salesPlans[monthKey(prev)];if(p?.total>0)extra=Math.round(base*salesBonusRatio(salesActual(p),p.total))}
+ s.salesBudgetExtra[k]=extra;s.budget[k]=base+extra;return s.budget[k];
+}
 
 const infantOnly=new Set(['Body niemowlęce','Pajacyk','Śpioszki','Rampers','Kaftanik','Spodnie niemowlęce','Komplet niemowlęcy','Śliniak','Kocyk niemowlęcy']);
 const feminine=new Set(['Spódnica','Sukienka','Sukienka letnia','Biustonosz','Bikini','Strój kąpielowy jednoczęściowy','Torebka','Rajstopy','Legginsy','Bluzka','Top','Apaszka','Opaska do włosów','Gumki do włosów']);
@@ -245,7 +319,7 @@ function generateModels(dep){let pool=modelsFor(dep),result=[];for(let i=0;i<4&&
 function newCollection(dep,k,custom=false,name='',items=[]){
  let c={id:id(),name:name||pick(['Urban','Soft','Pure','City','Modern','Wild','Dream','Fresh','Classic','Studio'])+' '+pick(['Motion','Essence','Days','Edition','Escape','Bloom','Style','Light','Wave','Mood']),dep,month:k,custom,pop:rnd(40,100)/100,season:rnd(70,130)/100,look:rnd(50,100)/100,sensitivity:rnd(70,150)/100,decay:rnd(1,5)/100,trend:rnd(1,20)/100,items:items.length?items:generateModels(dep)};U().collections.push(c);return c
 }
-function ensureMonth(t){let s=U(),k=monthKey(t);if(s.lastMonth===k)return;let old=s.lastMonth;s.lastMonth=k;let even=Math.random()<.5;for(let i=0;i<5;i++)newCollection(even?i:rnd(0,4),k);budget(t);if(old)note('Centrala: pięć nowych kolekcji na '+k+'. Budżet godzinowy: '+budget(t)+' h.')}
+function ensureMonth(t){let s=U(),k=monthKey(t);salesPlan(t);if(s.lastMonth===k)return;let old=s.lastMonth;s.lastMonth=k;let even=Math.random()<.5;for(let i=0;i<5;i++)newCollection(even?i:rnd(0,4),k);budget(t);if(old)note('Centrala: pięć nowych kolekcji na '+k+'. Budżet godzinowy: '+budget(t)+' h (premia za plan: '+(s.salesBudgetExtra[k]||0)+' h).')}
 
 function priceKey(p){return JSON.stringify([p.collection,p.dep,p.type,p.color])}
 function validPrice(n){return Number.isFinite(n)&&n>=.01&&n<=100000000}
@@ -806,7 +880,7 @@ function tick(t){
  l.tradingDay=true;
  fittingWork(t,on.filter(p=>workAssignment(p,t)?.fittingService));
  promoSignIncidents(t);l.overhead+=game.area*.0125/3;
- let leaders=s.leaders[isoDay(t)]||[[],[]],hours=dayBounds(t),boundary=clamp((hours.a+hours.b)/2,780,900),leader=ps.some(p=>workAssignment(p,t)?.zone!=='Przerwa'&&p.role<3&&leaders[m<boundary?0:1].includes(p.id));let promos=activePromos(t),traffic=promotionTraffic(promos,stock);let demand=Math.max(0,Math.round(traffic*Math.sqrt(game.area)*(game.location==='Galeria handlowa'?1.25:1)*(m>=960&&m<=1140?1.25:.75)*(weekDay(t)===5?1.3:1)*(.35+Math.random()*.7)*(.6+s.reputation/100)*((s.effects['Nagły wzrost ruchu']||0)>t?1.5:1)/12));
+ let leaders=s.leaders[isoDay(t)]||[[],[]],hours=dayBounds(t),boundary=clamp((hours.a+hours.b)/2,780,900),leader=ps.some(p=>workAssignment(p,t)?.zone!=='Przerwa'&&p.role<3&&leaders[m<boundary?0:1].includes(p.id));let promos=activePromos(t),traffic=promotionTraffic(promos,stock);let demand=Math.max(0,Math.round(traffic*Math.sqrt(game.area)*(game.location==='Galeria handlowa'?1.25:1)*(m>=960&&m<=1140?1.25:.75)*dailyTrafficFactor(t)*(.35+Math.random()*.7)*(.6+s.reputation/100)*((s.effects['Nagły wzrost ruchu']||0)>t?1.5:1)/12));
  leaveInFitting(demand);s.visits+=demand;l.visits+=demand;s.customers=Math.max(0,Math.round(s.customers*.82+demand));let potential=Math.round(demand*(.2+Math.min(.22,salesStaff*.04)));
  let available=stock.filter(p=>p.floor>0),usableCash=Math.max(0,game.cash-((s.effects['Awaria terminala']||0)>t?1:0)),rawCapacity=cash>0?cash*7/3+s.support.cashCredit:0,capacity=Math.min(Math.floor(usableCash*4.75),Math.floor(rawCapacity));s.support.cashCredit=cash>0?rawCapacity-Math.floor(rawCapacity):0;
  let fitting=on.filter(p=>workAssignment(p,t)?.fittingService).reduce((n,p)=>n+taskEfficiency(p,'fitting'),0);potential=Math.max(0,potential-Math.max(0,Math.floor(demand*.35)-Math.min(game.fit,1+fitting)*2));let sold=0,served=0,previousQueue=s.queue,waiting=available.length?potential+previousQueue:0;for(let i=0;i<Math.min(waiting,capacity);i++){
@@ -1045,7 +1119,7 @@ updateClock=function(){
  drawPeople();let live=document.getElementById('rms-support-live');if(live&&!live.querySelector('details[open]'))live.innerHTML=supportStatusHTML();updateNotificationBadges();if(s.pendingDayEnd)showDaySummary();
 };
 renderGame=function(){date=null;financeMonth=null;graphMonth=null;graphPerson=null;focus=null;employeeCalendarMonth=null;filterDep=0;filterColl='BASIC';orderType='';orderColor=colors[0];orderQuantities={};orderContext='';orderSelectedAt=null;priceSearch='';priceDep='all';priceCollection='all';priceTab='regular';init();oldRender();updateNotificationBadges();let p=document.querySelector('.main .section p.muted');if(p)p.textContent='Plan placówki · kliknij niebieską postać, aby otworzyć kartotekę.';updateClock()};
-menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.38 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.38 · wersja alfa · trzy niezależne zapisy lokalne'};
+menu=function(){oldMenu();let p=[...app.querySelectorAll('p')].find(x=>x.textContent.includes('Mechaniki ekonomiczne'));if(p)p.textContent='Zapisy lokalne. Eksportuj kopię przed czyszczeniem danych. RMS 0.2.39 – rozbudowana wersja alfa.';let q=[...app.querySelectorAll('p')].find(x=>x.textContent.startsWith('Prototyp'));if(q)q.textContent='RMS 0.2.39 · wersja alfa · trzy niezależne zapisy lokalne'};
 
 
 let agentPlan=null,agentGame=null,agentNodes=new Map(),customerNodes=new Map(),agentSerial=0,motionClock=0,visualSeed=1234567,agentNav=null,rafRunning=false,lastAgentFrame=0,customerSequence=0;
@@ -1080,7 +1154,7 @@ function segmentBlock(a,to,people){
  }return {fraction:best,blocker}
 }
 function setAgentTarget(a,target,nav){
- if(!target)return false;let anchor=a.path[0]||a.pos,path=routePoints(nav,anchor,target);if(path===null)return false;
+ if(!target)return false;let anchor=a.path[0]||a.pos,path=routePoints(nav,anchor,target);if(path===null)return staticRecoveryRoute(a,target,nav);
  a.path=(a.path.length?[anchor]:[]).concat(path);a.blockedFor=0;a.yielding=false;a.yieldFor=null;a.retryAt=0;a.lastProgress=motionClock;return true
 }
 function stepAgent(a,dist,people=allAgents()){
@@ -1196,21 +1270,33 @@ function alternateRoamGoal(a,nav){
  return zone?randomAgentPoint(zone,nav,a):null
 }
 
+// Static route recovery uses the current grid segment; never cuts through a wall/fixture.
+// When characters have locked each other in place, let their visual dots pass briefly.
+function staticRecoveryRoute(a,p,nav){
+ if(!p)return false;
+ let anchor=a.path[0]||a.lastNode||a.pos,path=routePoints(nav,anchor,p);
+ if(path===null)return false;
+ installRoute(a,anchor,path);a.goal=p;a.yielding=false;a.yieldFor=null;a.blockedFor=0;a.retryAt=0;a.recoveryUntil=motionClock+3;return true;
+}
 function moveCrowd(dt,nav,people=allAgents()){
  motionClock+=dt;let budget=6;
  let order=people.slice().sort((a,b)=>priorityOf(b)-priorityOf(a)||a.serial-b.serial);
  for(let a of order){
   if(a.yielding&&!a.path.length){
+   if(motionClock>=a.yieldUntil+1.5&&staticRecoveryRoute(a,a.goal,nav))continue;
    let b=a.yieldFor,passed=!b||!people.includes(b)||Math.hypot(b.pos.x-a.yieldFrom.x,b.pos.y-a.yieldFrom.y)>24||!b.path.length;
    if(motionClock>=a.yieldUntil&&motionClock>=a.retryAt&&budget>0&&(passed||motionClock-a.yieldUntil>3)){
     budget--;a.retryAt=motionClock+.55;if(rerouteAgent(a,nav,people)){a.blockedFor=0;a.lastProgress=motionClock}
    }continue
   }
   if(!a.path.length){a.blockedFor=0;continue}
-  let result=stepAgent(a,dt*(a.employee?180:85),people);
+  let recovery=(a.recoveryUntil||0)>motionClock;
+  if(a.blockedFor>=(people.length>=24?.65:1.5)){a.recoveryUntil=motionClock+3;a.blockedFor=0;recovery=true;if(a.yielding&&a.goal)staticRecoveryRoute(a,a.goal,nav)}
+  let result=stepAgent(a,dt*(a.employee?180:85),recovery?[]:people);
   if(result.moved>1)a.lastProgress=motionClock;
   if(result.blocker){
    a.blockedFor+=dt;
+   if(people.length>=24)continue;
    if(a.queueJoined&&a.state==='fit-wait'){if(a.blockedFor>=.65&&motionClock>=a.retryAt&&budget>0){budget--;a.retryAt=motionClock+.6;tryResolveBlock(a,result.blocker,nav,people)}continue}
    if(a.blockedFor>=.25&&motionClock>=a.retryAt&&budget>0){
     budget--;a.retryAt=motionClock+.45;
@@ -1340,12 +1426,13 @@ function maintainCustomerQueue(queue,lane,nav){
 let cashQueueSequence=0;
 function cashQueueRoute(a,p,nav,people=allAgents()){
  if(!p||!freePersonPoint(p,bodyRadius(a),a,true,people))return false;
+ if(people.length>=24)return staticRecoveryRoute(a,p,nav);
  let mask=occupiedByPeople(a,nav,people);
  for(let anchor of safeAnchors(a,nav,mask,people)){
   let path=routePoints(nav,anchor,p,mask);if(path===null)continue;
   installRoute(a,anchor,path);a.goal=p;a.yielding=false;a.yieldFor=null;a.blockedFor=0;a.retryAt=0;return true;
  }
- return false;
+ return staticRecoveryRoute(a,p,nav);
 }
 function maintainCashQueue(queue,lane,nav){
  let people=allAgents();
@@ -1371,14 +1458,14 @@ function customerState(a,state,t){a.state=state;a.until=null;a.next=t;a.goal=nul
  // Finish at most the current walking segment, not the old browsing route.
  a.path=a.path.slice(0,1);a.yielding=false;a.yieldFor=null;a.blockedFor=0}
 }
-function customerExit(a,t,nav){customerState(a,'exit',t);a.exiting=true;goAgent(a,nav.main.outer,nav)}
+function customerExit(a,t,nav){customerState(a,'exit',t);a.exiting=true;goAgent(a,nav.main.outer,nav)||staticRecoveryRoute(a,nav.main.outer,nav)}
 function customerBrowse(a,t,nav){customerState(a,'browse',t);goAgent(a,randomAgentPoint('Salon',nav,a),nav);a.next=t+60000*(3+Math.floor(visualRandom()*7))}
 function customerAfterFitting(a,t,nav){let roll=visualRandom();if(roll<.55)customerState(a,'cash-wait',t);else if(roll<.84)customerBrowse(a,t,nav);else customerExit(a,t,nav)}
 function updateCustomers(g,nav,t){
  let open=isOpen(t),desired=open?Math.min(120,Math.max(U().customers,Math.min(60,U().queue||0))):0,live=[...customerNodes.values()].filter(a=>!a.exiting);
  let excess=Math.max(0,live.length-desired);for(let a of live.filter(a=>a.state==='browse').reverse()){if(excess<=0)break;customerExit(a,t,nav);excess--}
  if(!open)for(let a of live){if(a.state==='fit'){customerState(a,'fit-out',t);goAgent(a,nav.cabins[a.cabin]?.outside||nav.drop,nav);a.closeAfterFit=true}else if(a.state==='fit-out')a.closeAfterFit=true;else customerExit(a,t,nav)}
- for(let [id,a] of customerNodes){if(a.exiting&&arrivedAgent(a)){customerNodes.delete(id);a.el.remove()}}
+ for(let [id,a] of customerNodes){if(a.exiting&&arrivedAgent(a)&&a.pos.door==='main'){customerNodes.delete(id);a.el.remove()}else if(a.exiting&&arrivedAgent(a)){staticRecoveryRoute(a,nav.main.outer,nav)}}
  live=[...customerNodes.values()].filter(a=>!a.exiting);for(let k=live.length;k<desired;k++){let id=++customerSequence,a=makeAgent(g,'c'+id,nav.main.outer,false);if(!a)break;customerNodes.set(id,a);customerBrowse(a,t,nav)}
  let openCash=activeVisualCash(nav),closingCash=supportClosingSlots(t),reservedCash=new Set(),occupiedCabins=new Set();
  for(let a of customerNodes.values()){
@@ -1680,15 +1767,15 @@ function completedTradingDay(t,l,now=game.now){
 }
 function dailyGross(l){return (l?.revenue||0)*1.23}
 function turnoverCalendar(){
- let k=financeMonth||monthKey(game.now),start=Date.parse(k+'-01'),end=nextMonth(start),today=dayStart(game.now),s=U(),cells=Array.from({length:weekDay(start)},()=>'<div></div>'),total=0,days=0;
+ let k=financeMonth||monthKey(game.now),start=Date.parse(k+'-01'),end=nextMonth(start),today=dayStart(game.now),s=U(),p=salesPlan(start),cells=Array.from({length:weekDay(start)},()=>'<div></div>'),total=0,covered=0,days=0;
  for(let t=start;t<end;t+=DAY){
-  let d=isoDay(t),l=s.ledger[d],complete=t<today||t===today&&(s.pendingDayEnd?.date===d||game.now>=dayCutoff(d)),started=t>=dayStart(game.opening),known=complete&&started&&t<=today,closed=known&&!completedTradingDay(t,l)&&!l?.revenue,amount=dailyGross(l);
-  if(known){total+=amount;if(completedTradingDay(t,l))days++}
-  let label=!started?'Przed otwarciem':!complete||t>today?'—':closed?'0,00 zł':money(amount);
-  cells.push('<div class="rms-turn-day'+(closed?' closed':'')+(t===today?' today':'')+(!known?' future':'')+'" title="'+esc(d+(closed?' · Brak handlu':''))+'"><strong>'+new Date(t).getUTCDate()+'</strong><span>'+esc(label)+'</span>'+(closed?'<small>Brak handlu</small>':'')+'</div>');
+  let d=isoDay(t),l=s.ledger[d],complete=t<today||t===today&&(s.pendingDayEnd?.date===d||game.now>=dayCutoff(d)),started=t>=dayStart(game.opening),known=complete&&started&&t<=today,closed=known&&!completedTradingDay(t,l)&&!l?.revenue,amount=Math.round(dailyGross(l)*100),target=p?.days[d]||0,status=known&&target?salesStatus(amount,target):'';
+  if(known){total+=amount;if(target)covered+=amount;if(completedTradingDay(t,l))days++}
+  let label=!started?'Przed otwarciem':!complete||t>today?'—':money(amount/100),futureClosed=started&&!known&&!!closedReason(t),hist=historicalRetail(t),pct=target?num(amount/target*100)+'%':'';
+  cells.push('<div class="rms-turn-day'+((closed||futureClosed)&&!target?' closed':'')+(t===today?' today':'')+(!known?' future':'')+(status?' '+status:'')+'" title="'+esc(d+' · Prognoza wizyt: ok. '+forecastDailyVisits(t)+' (indeks ruchu '+Math.round(dailyTrafficFactor(t)*100)+'%) · GUS '+(new Date(t).getUTCFullYear()-5)+': '+(hist===null?'brak danych':num(hist)+'% r/r'))+'"><strong>'+new Date(t).getUTCDate()+'</strong><span>Utarg: '+esc(label)+'</span>'+(target?'<small>Plan: '+money(target/100)+'</small>'+(known?'<small><b>'+pct+'</b> realizacji</small>':''):(closed||futureClosed?'<small>Brak handlu</small>':''))+'</div>');
  }
- let name=new Intl.DateTimeFormat('pl-PL',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(start));
- return '<div class="section"><h3>Rejestr utargów dziennych (brutto)</h3><style>.rms-turn-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.rms-turn-day{min-height:76px;padding:8px;display:grid;align-content:start;gap:6px;border:1px solid #40536a;border-radius:6px;background:#24374a;min-width:0}.rms-turn-day span{font-size:13px;font-weight:600;overflow-wrap:anywhere}.rms-turn-day small{font-size:10px}.rms-turn-day.closed{background:#242933;color:#8f9eae}.rms-turn-day.closed strong{text-decoration:line-through}.rms-turn-day.today{outline:2px solid #8bb9f3}.rms-turn-day.future{opacity:.55}@media(max-width:850px){.rms-turn-day{padding:4px;min-height:62px}.rms-turn-day span{font-size:10px}}</style><div class="actions" style="justify-content:space-between;align-items:center"><div class="actions">'+bt('‹','finance-prev')+'<input type="month" id="r-finance-month" value="'+esc(k)+'">'+bt('Pokaż','finance-month')+bt('›','finance-next')+'</div><strong style="text-transform:capitalize">'+esc(name)+'</strong></div><div class="metrics" style="grid-template-columns:repeat(2,1fr);margin:12px 0"><div class="metric"><small>Utarg miesiąca (zakończone dni)</small><strong>'+money(total)+'</strong></div><div class="metric"><small>Dni handlowe zakończone</small><strong>'+days+'</strong></div></div><div class="rms-turn-grid">'+['Pon','Wt','Śr','Czw','Pt','Sob','Ndz'].map(x=>'<small style="text-align:center">'+x+'</small>').join('')+cells.join('')+'</div><p class="muted">Utarg brutto po rabatach i zwrotach, na podstawie zapisanych przychodów netto i VAT 23%. Dni niezakończone nie są uwzględniane.</p></div>';
+ let name=new Intl.DateTimeFormat('pl-PL',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(start)),finished=end<=today,monthStatus=finished&&p?salesStatus(covered,p.total):'',partial=p&&s.salesPlanSince>start&&s.salesPlanSince<end,bonus=finished&&p?Math.round((s.salesBudgetBase[monthKey(end)]||Math.round(350+game.area*260/500+Math.sqrt(game.area)*18))*salesBonusRatio(covered,p.total)):0;
+ return '<div class="section"><h3>Rejestr utargów i planów sprzedażowych (brutto)</h3><style>.rms-turn-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.rms-turn-day{min-height:90px;padding:8px;display:grid;align-content:start;gap:6px;border:1px solid #40536a;border-radius:6px;background:#24374a;min-width:0}.rms-turn-day span{font-size:13px;font-weight:600;overflow-wrap:anywhere}.rms-turn-day small{font-size:11px;overflow-wrap:anywhere}.rms-turn-day.closed{background:#242933;color:#8f9eae}.rms-turn-day.closed strong{text-decoration:line-through}.rms-turn-day.today{outline:2px solid #8bb9f3}.rms-turn-day.future{background:#202d3b;color:#b8c5d3}.rms-turn-day.miss,.rms-plan-result.miss{background:#632d39;color:#ffe1e5;border:1px solid #d56e7e}.rms-turn-day.hit,.rms-plan-result.hit{background:#205642;color:#dcffea;border:1px solid #6fc699}.rms-turn-day.gold,.rms-plan-result.gold{color:#fff3bd;border:1px solid #e6bb55;background:linear-gradient(115deg,#70501b 15%,#aa781e 38%,#e0c164 48%,#8c621c 58%,#70501b 80%);background-size:230% 100%;animation:rmsGold 4s ease-in-out infinite;text-shadow:0 1px 3px #55390b}.rms-plan-result{padding:10px;border-radius:6px}@keyframes rmsGold{0%,100%{background-position:100% 0}50%{background-position:0 0}}@media(prefers-reduced-motion:reduce){.rms-turn-day.gold,.rms-plan-result.gold{animation:none}}@media(max-width:850px){.rms-turn-day{padding:4px;min-height:80px}.rms-turn-day span,.rms-turn-day small{font-size:10px}}</style><div class="actions" style="justify-content:space-between;align-items:center"><div class="actions">'+bt('‹','finance-prev')+'<input type="month" id="r-finance-month" value="'+esc(k)+'">'+bt('Pokaż','finance-month')+bt('›','finance-next')+'</div><strong style="text-transform:capitalize">'+esc(name)+'</strong></div><div class="metrics" style="grid-template-columns:repeat(2,1fr);margin:12px 0"><div class="metric"><small>Utarg miesiąca (zakończone dni)</small><strong>'+money(total/100)+'</strong></div><div class="metric"><small>Plan miesięczny'+(partial?' (od wdrożenia)':'')+'</small><strong>'+(p?.total?money(p.total/100):'—')+'</strong></div><div class="metric rms-plan-result '+monthStatus+'"><small>Realizacja planu'+(finished?' · miesiąc zakończony':' · zakończone dni')+'</small><strong>'+(p?.total?num(covered/p.total*100)+'%':'—')+'</strong>'+(partial?'<small>Utarg objęty planem: '+money(covered/100)+'</small>':'')+(finished&&p?.total?'<small>Premia godzinowa na kolejny miesiąc: +'+bonus+' h</small>':'')+'</div><div class="metric"><small>Dni handlowe zakończone</small><strong>'+days+'</strong></div></div><div class="rms-turn-grid">'+['Pon','Wt','Śr','Czw','Pt','Sob','Ndz'].map(x=>'<small style="text-align:center">'+x+'</small>').join('')+cells.join('')+'</div><p class="muted">Czerwony: poniżej 100% · zielony: 100–poniżej 105% · złoty: od 105%. Utarg brutto po rabatach i zwrotach. Plan obejmuje dni handlowe i aktualne godziny otwarcia. Prognoza uwzględnia sezon, dzień tygodnia, wypłaty, święta i miesięczne dane GUS sprzed 5 lat (sprzedaż odzieży, nie liczba odwiedzin). <a href="https://www.podziemieanalityczne.pl/dane/sprzedaz-odziez" target="_blank" rel="noopener noreferrer">Źródło danych GUS (CC BY 4.0)</a>.</p></div>';
 }
 function salesStatistics(){
  let s=U(),days=0,completedReceipts=0;
@@ -1698,7 +1785,7 @@ function salesStatistics(){
  let avg=n=>n.toLocaleString('pl-PL',{minimumFractionDigits:2,maximumFractionDigits:2});
  return '<div class="section"><h3>Wskaźniki sprzedaży od otwarcia</h3>'+table(['Wskaźnik','Wartość'],[['Średnia liczba paragonów / dzień',days?avg(completedReceipts/days):'—'],['Średnia wartość paragonu (brutto)',receipts?avg(gross/receipts)+' zł':'—'],['Średnia liczba produktów / paragon',receipts?avg(units/receipts):'—']])+'<p class="muted">Paragony/dzień: tylko zakończone dni handlowe. Wartość i produkty/paragon: wszystkie wystawione paragony, również dzisiejsze.'+(estimated?' Dla wcześniejszych dni wartość paragonu jest szacowana z zachowanych przychodów po zwrotach.':'')+'</p></div>';
 }
-function financial(){let a=finance(),f=rolling();return `<h3>Ostatnie trzy miesiące</h3>${table(['Przychody netto','Koszty','Wynik','Rentowność'],[[money(f.revenue),money(f.cost),money(f.profit),f.margin===null?'—':num(f.margin)+'%']])}<h3>Łączne rozliczenie</h3>${table(['Pozycja','Kwota'],[['Przychody netto',money(a.revenue)],['Koszt sprzedanego towaru',money(a.cogs)],['Wynagrodzenia i składki (szacunek)',money(a.payroll)],['Czynsz, media i logistyka',money(a.overhead)],['Straty',money(a.loss)],['Wynik',money(a.profit)],['Koszty uruchomienia (oddzielnie)',money(U().openingCosts)]])}<p>Budżet godzinowy: ${num(U().hoursUsed[monthKey(game.now)]||0)} / ${budget(game.now)} h. Próg zamknięcia: −50% po trzech miesiącach. Centrala finansuje wydatki.</p>`}
+function financial(){let a=finance(),f=rolling();return `<h3>Ostatnie trzy miesiące</h3>${table(['Przychody netto','Koszty','Wynik','Rentowność'],[[money(f.revenue),money(f.cost),money(f.profit),f.margin===null?'—':num(f.margin)+'%']])}<h3>Łączne rozliczenie</h3>${table(['Pozycja','Kwota'],[['Przychody netto',money(a.revenue)],['Koszt sprzedanego towaru',money(a.cogs)],['Wynagrodzenia i składki (szacunek)',money(a.payroll)],['Czynsz, media i logistyka',money(a.overhead)],['Straty',money(a.loss)],['Wynik',money(a.profit)],['Koszty uruchomienia (oddzielnie)',money(U().openingCosts)]])}<p>Budżet godzinowy: ${num(U().hoursUsed[monthKey(game.now)]||0)} / ${budget(game.now)} h (premia za plan: +${U().salesBudgetExtra[monthKey(game.now)]||0} h). Próg zamknięcia: −50% po trzech miesiącach. Centrala finansuje wydatki.</p>`}
 function body(p){let s=U();if(p==='Pracownicy'||p==='Umowy i wynagrodzenia')return (p==='Umowy i wynagrodzenia'?hrPanel():'')+staffTable();if(p==='Rekrutacja')return `<h3>Ogłoszenie</h3>${sel('role',R,3)} ${bt('Opublikuj','vacancy')}<p>Limity: KZ ${roleLimit(1)}, S+ ${roleLimit(2)}, KS 1.</p>${table(['Stanowisko','Status','Działania'],s.vacancies.map(x=>[R[x.role],x.open?'Aktywne':'Zamknięte',x.open?bt('Zamknij','closevac',`data-id="${x.id}"`):'']))}<p>Reputacja pracodawcy: ${num(s.employerReputation)}%</p><h3>Aplikacje</h3>${table(['Kandydat','Stanowisko','Status','Działania'],s.candidates.map(p=>[esc(p.name)+' · '+age(p)+' lat · '+esc(p.country),R[p.role],esc(p.stage)+'<br><small>'+esc(preferenceLabel(p.contractPreference,p.role))+'</small>',p.stage==='Aplikacja'?bt('Rozmowa','interview',`data-id="${p.id}"`):p.stage==='Rozmowa'?bt('Oferta','offer',`data-id="${p.id}"`):'']))}`;
  if(p==='Ustawienia sklepu')return storeSettingsPanel();if(p==='Grafik')return graphPanel();if(p==='Organizacja Dnia')return organizePanel();if(p==='Towar i magazyn')return stockPanel(false);if(p==='Produkty i ceny')return pricesAndPromotions();if(p==='Zamówienia i dostawy')return orderPanel();if(p==='Kolekcje')return collections();if(p==='Finanse')return financial()+turnoverCalendar();if(p==='Statystyki')return salesStatistics()+financial();if(p==='Klienci')return complaintsPanel()+table(['Wskaźnik','Wartość'],[['Obecni klienci',s.customers],['Kolejka',supportQueueLength(game.now)],['Odwiedziny',s.visits],['Transakcje',s.transactions],['Konwersja',num(s.visits?s.transactions/s.visits*100:0)+'%'],['Zadowolenie',num(s.satisfaction)+'%'],['Lojalność',num(s.loyalty)+'%'],['Reputacja',num(s.reputation)+'%']]);if(p==='Centrala')return `<p>Budżet miesiąca: ${budget(game.now)} h.</p><p>Wpływ nieterminowej publikacji grafików na audyt (90 dni): −${num(scheduleAuditPenalty(game.now))} pkt.</p><p>Pominięte dostawy (90 dni): −${num(deliveryAuditPenalty(game.now))} pkt. · Zalegające kartony: −${num(cartonAuditPenalty(game.now))} pkt. · Nieaktualne oznaczenia promocji: −${num(promoSignAuditPenalty(game.now))} pkt.</p>${employerPanel()}<div class="section"><h3>Limity stanowisk funkcyjnych</h3><p class="muted">Limity centrali dla powierzchni użytkowej ${num(game.area)} m².</p>${table(['Stanowisko','Zatrudniono','Maksymalnie','Wolne miejsca'],[0,1,2].map(r=>{let used=active().filter(p=>p.role===r).length,limit=roleLimit(r);return [R[r],used,limit,Math.max(0,limit-used)]}))}<p class="muted">Sprzedawcy i Wsparcie Sklepu nie mają limitu liczby osób; obowiązuje miesięczny budżet godzinowy.</p></div>${bt('Wnioskuj o audyt','audit')}<h3>Raporty</h3>${s.reports.map(x=>'<p>'+esc(x)+'</p>').join('')}<h3>Komunikaty</h3>${game.messages.slice(-20).reverse().map(x=>`<p><small>${isoDay(x.time)}</small> ${esc(x.text)}</p>`).join('')}`;
  if(p==='Wiadomości')return notificationHistory('Wiadomości');
@@ -1745,7 +1832,7 @@ app.addEventListener('click',e=>{
  if(a==='graph-day'){date=b.dataset.date;graphMonth=date.slice(0,7);graphPerson=null}
  if(a==='graph-prev'||a==='graph-next'||a==='graph-month'){let k=graphMonth||monthKey(game.now);if(a==='graph-month'){let val=v('graph-month');if(!/^\d{4}-\d{2}$/.test(val||'')||!Number.isFinite(Date.parse(val+'-01')))return fail('Wybierz poprawny miesiąc.');k=val}else k=monthKey(addMonths(Date.parse(k+'-01'),a==='graph-prev'?-1:1));graphMonth=k;date=k+'-01';graphPerson=null}
  if(a==='graph-employee'){graphPerson=b.dataset.id}
- if(a==='graph-close-day'){let t=Date.parse(d);if(t<dayStart(game.now)||t===dayStart(game.now)&&minutes(game.now)>=dayBounds(t).a||holiday(t)||(new Date(t).getUTCDay()===0&&!tradeSunday(t)))return fail('Nie można zmienić statusu minionego lub rozpoczętego dnia ani święta.');let affected=Object.keys(s.shifts[d]||{}),opening=!!s.closedDates[d];if(!opening&&affected.length&&!confirm('Zamknąć dzień i usunąć zaplanowane zmiany oraz przydziały?'))return;if(!guardPublishedScheduleChange(d,()=>{if(opening)delete s.closedDates[d];else{s.closedDates[d]=true;delete s.shifts[d]}}))return;if(!opening){delete s.plans[d];delete s.leaders[d]}if(affected.length)announceScheduleRevision(d.slice(0,7),affected,d,'remove');graphPerson=null}
+ if(a==='graph-close-day'){let t=Date.parse(d);if(t<dayStart(game.now)||t===dayStart(game.now)&&minutes(game.now)>=dayBounds(t).a||holiday(t)||(new Date(t).getUTCDay()===0&&!tradeSunday(t)))return fail('Nie można zmienić statusu minionego lub rozpoczętego dnia ani święta.');let affected=Object.keys(s.shifts[d]||{}),opening=!!s.closedDates[d];if(!opening&&affected.length&&!confirm('Zamknąć dzień i usunąć zaplanowane zmiany oraz przydziały?'))return;if(!guardPublishedScheduleChange(d,()=>{if(opening)delete s.closedDates[d];else{s.closedDates[d]=true;delete s.shifts[d]}}))return;if(!opening){delete s.plans[d];delete s.leaders[d]}salesPlan(t);if(affected.length)announceScheduleRevision(d.slice(0,7),affected,d,'remove');graphPerson=null}
  if(a==='shift'&&p){let t=Date.parse(d),bounds=dayBounds(t),aa=parseTime(document.getElementById('a-'+p.id)?.value),bb=parseTime(document.getElementById('b-'+p.id)?.value),k=d.slice(0,7),old=s.shifts[d]?.[p.id],oldHours=old?(old.b-old.a)/60:0,newHours=(bb-aa)/60;if(!contractValid(p,t)||absenceAt(p,t)||t<dayStart(game.now)||closedReason(t))return fail('Nie można zaplanować zmiany w tym dniu.');if(!Number.isFinite(aa+bb)||bb-aa<300||bb-aa>720||aa%15||bb%15)return fail('Zmiana: 5–12 h, kroki 15 minut.');if(aa<bounds.a||bb>bounds.b)return fail('Zmiana musi mieścić się w godzinach pracy placówki.');if(t===dayStart(game.now)&&(aa<minutes(game.now)||old&&old.a<minutes(game.now)))return fail('Nie można zmienić rozpoczętej lub minionej zmiany.');if(plannedHours(k)-oldHours+newHours>budget(t)+.0001)return fail('Przekroczony miesięczny budżet godzinowy.');if(p.role!==4&&plannedHours(k,p.id)-oldHours+newHours>monthlyNominal(k,p)+.0001)return fail('Przekroczony indywidualny wymiar godzin pracownika.');if(old&&old.a===aa&&old.b===bb)return;if(!guardPublishedScheduleChange(d,()=>{(s.shifts[d]??={})[p.id]={a:aa,b:bb}}))return;if(overlapsPreference(p,t,{a:aa,b:bb}))toast('Uwaga: zmiana koliduje z preferencją grafikową '+p.name+'.');if(s.plans[d])delete s.plans[d][p.id];if(s.leaders[d])s.leaders[d]=s.leaders[d].map(x=>x.filter(id=>id!==p.id));announceScheduleRevision(k,[p.id],d,old?'change':'add');graphPerson=null}
  if(a==='unshift'&&p){let t=Date.parse(d),old=s.shifts[d]?.[p.id];if(t<dayStart(game.now)||t===dayStart(game.now)&&old&&old.a<minutes(game.now))return fail('Nie można usunąć rozpoczętej lub minionej zmiany.');if(!old)return;if(!guardPublishedScheduleChange(d,()=>{delete s.shifts[d]?.[p.id]}))return;delete s.plans[d]?.[p.id];if(s.leaders[d])s.leaders[d]=s.leaders[d].map(x=>x.filter(id=>id!==p.id));announceScheduleRevision(d.slice(0,7),[p.id],d);graphPerson=null}
 
@@ -1759,7 +1846,7 @@ app.addEventListener('click',e=>{
  if(a==='order-all-plus'||a==='order-all-minus'||a==='order-clear'){let o=currentOrder();for(let z of o.ss)quantitySet(z,a==='order-clear'?0:qtyValue(z)+(a==='order-all-plus'?1:-1));return}
  if(a==='order'){let o=currentOrder(),at=orderDate(),quantities=o.ss.map(z=>[z,qtyValue(z)]).filter(x=>x[1]>0);if(!o.type||!quantities.length)return fail('Wpisz ilości do zamówienia.');if(!at)return fail('Brak dostępnego dnia dostawy. Sprawdź ustawienia.');let total=0;for(let [z,qty] of quantities){let item=rowFor(o.dep,o.type,o.color,z,filterColl);let existing=s.orders.find(x=>!x.done&&!x.batchId&&x.key===item.key&&x.at===at);if(existing){existing.originalQty=(existing.originalQty??existing.qty)+qty;existing.qty+=qty}else s.orders.push({key:item.key,qty,originalQty:qty,at,done:false});total+=qty}orderQuantities={};note('Zamówiono '+total+' szt. '+o.type+' · '+o.color+' · '+isoDay(at))}
 
- if(a==='store-hours-save'){let week=game.hours.map((h,i)=>readHoursRow('w'+i,h)),special={...game.specialHours};for(let k of Object.keys(specialDayLabels)){if(!document.getElementById('r-hours-'+k+'-enabled'))continue;special[k]=readHoursRow(k,special[k]||defaultSpecial(k),true)}let error=storeHoursSave(week,special);if(error)return fail(error);note('Zapisano godziny funkcjonowania sklepu.','Ustawienia sklepu');save();openPanel('Ustawienia sklepu');return}
+ if(a==='store-hours-save'){let week=game.hours.map((h,i)=>readHoursRow('w'+i,h)),special={...game.specialHours};for(let k of Object.keys(specialDayLabels)){if(!document.getElementById('r-hours-'+k+'-enabled'))continue;special[k]=readHoursRow(k,special[k]||defaultSpecial(k),true)}let error=storeHoursSave(week,special);if(error)return fail(error);for(let k of Object.keys(s.salesPlans||{}))if(k>=monthKey(game.now))salesPlan(Date.parse(k+'-01'));note('Zapisano godziny funkcjonowania sklepu.','Ustawienia sklepu');save();openPanel('Ustawienia sklepu');return}
  if(a==='reorg'){if(s.reorg)return fail('Reorganizacja już trwa.');let d2=deps.map((x,i)=>Number(v('layout'+i))),work=reorgWorkload(d2);if(work===null)return fail('Podział musi sumować się do 100%.');if(!work)return fail('Nie zmieniono powierzchni.');s.reorg={d:d2,remaining:work,total:work,started:game.now};note('Zaplanuj zadanie Reorganizacja: '+num(work)+' efektywnych roboczogodzin.','Organizacja Dnia')}
  if(a==='custom'){let name=v('name')?.trim(),dep=Number(v('dep')),items=[...document.querySelectorAll('[name=r-model]:checked')].map(x=>({type:types[+x.value],color:v('col'+x.value),description:v('desc'+x.value)}));if((s.customAt===null?game.now<addMonths(game.start,3):game.now<addMonths(s.customAt,3)))return fail('Kolekcja dostępna dopiero po 3 miesiącach.');if(!name||!items.length||items.some(x=>!x.description?.trim()||!modelsFor(dep).includes(x.type)))return fail('Uzupełnij nazwę, modele i opisy.');newCollection(dep,monthKey(game.now),true,name,items);s.customAt=game.now;note('Utworzono kolekcję '+name)}
  if(a==='audit')centralAudit(game.now)
